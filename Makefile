@@ -20,6 +20,7 @@ endif
 TARGET_BIN = $(BUILD_DIR)/$(TARGET)
 
 ifeq ($(OS), Windows_NT)
+	SHELL = cmd.exe
 	LIBS += -lopengl32 -lgdi32 -lwinmm
 	TARGET_BIN := $(TARGET_BIN).exe
 	RM = rmdir /s /q
@@ -28,13 +29,18 @@ ifeq ($(OS), Windows_NT)
 
 	PREFIX ?= $(LOCALAPPDATA)/Programs/$(TARGET)
 	BINDIR ?= $(PREFIX)
-	INSTALL_BIN = $(BINDIR)/$(TARGET)
+	INSTALL_BIN = $(BINDIR)/$(TARGET).exe
 	WIN_BINDIR = $(subst /,\,$(BINDIR))
 	WIN_SRC = $(subst /,\,$(TARGET_BIN))
 	WIN_DST = $(subst /,\,$(INSTALL_BIN))
+	WIN_LNK = $(APPDATA)\Microsoft\Windows\Start Menu\Programs\$(TARGET).lnk
 
-	DO_INSTALL = if not exist "$(WIN_BINDIR)" mkdir "$(WIN_BINDIR)" && copy /y "$(WIN_SRC)" "$(WIN_DST)"
-	DO_UNINSTALL = if exist "$(WIN_DST)" del /q "$(WIN_DST)"
+	DO_INSTALL = (if not exist "$(WIN_BINDIR)" mkdir "$(WIN_BINDIR)") && \
+		     copy /y "$(WIN_SRC)" "$(WIN_DST)" && \
+		     powershell -NoProfile -Command "$$ws = New-Object -ComObject WScript.Shell; $$s = $$ws.CreateShortcut('$(WIN_LNK)'); $$s.TargetPath = '$(WIN_DST)'; $$s.WorkingDirectory = '$(WIN_BINDIR)'; $$s.Save()"
+
+	DO_UNINSTALL = (if exist "$(WIN_DST)" del /q "$(WIN_DST)") && \
+		       (if exist "$(WIN_LNK)" del /q "$(WIN_LNK)")
 
 	ifeq ($(BUILD), RELEASE)
 		LDFLAGS += -mwindows
