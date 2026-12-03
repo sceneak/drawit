@@ -601,6 +601,16 @@ static void mode_select_event(const sapp_event *e)
 	if (g_drawit.select_state == SELECT_MULTI_ONGOING) return;
 
 	switch (e->type) {
+	case SAPP_EVENTTYPE_CHAR:
+		switch(e->char_code) {
+		case 'i':
+			if (!g_drawit.selection_da->count) break;
+			if (g_drawit.selection_da->elems[0].kind != OBJECT_KIND_TEXT) break;
+			mode_enter_text(g_drawit.selection_da->elems[0].id);
+			break;
+		default: break;
+		}
+		break;
 	case SAPP_EVENTTYPE_KEY_DOWN:
 		switch(e->key_code) {
 		case SAPP_KEYCODE_Z:

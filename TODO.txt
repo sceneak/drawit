@@ -1,26 +1,34 @@
 # Todo
-[v] SELECT & NORMAL keyup W to release drag
-[v] SELECT mode left click to drag obj
-[] 
-[] Edit text
+[v] !Edit existing text
+[] !Paste text from OS
+[] !TEXT mode -> more complex vim like motions and edits
+[] !Basic layering
+[] !Animate (pulse, grow-shrink)
+[] !Image objects
+[] !Paste image from OS
+[] !Canvas Serialization
 [] Change obj colors
 [] Change obj size
 [] Change obj opacity
-[] Canvas Serialization
+[] Separate object distances between eachother
 
 # Future
+[] Radial Pie Menu for Mouse
+[] Animate (simple two point keyframes / move obj to direction)
+[] Animate (morph objects into another)
 [] Trim down GLAD size
 [] Status Line Messages for delete, drag, undo/redo
-[] Image objects
 [] Locking objects
+[] Spatial Marks & Smooth Panning
+[] Lazer Pointer / Annotation Layer? is this needed?
+[] Canvas Export to PNG/SVG?
+[] Export Objects to OS Clipboard? maybe not ctrl+c but a command
 
 [] Enrich Text Mode
 [] Keyboard spatial navigation in canvas
 
 [] Object Presets
-[] Animate
 
-[] Radial Pie Menu for Mouse
 [] Profile
 [] View Culling
 [] Cache to texture
