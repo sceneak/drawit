@@ -533,7 +533,7 @@ static struct object_handle text_store_hit(const struct text_store *store,
 	rect global_bounds;
 	size_t i;
 
-	for (i = 0; i < store->text_da->count; i++) {
+	for (i = store->text_da->count; i --> 0;) {
 		txt = store->text_da->elems + i;
 		if (txt->obj.deleted) continue;
 		if (txt->obj.group_id != group_id) continue;
@@ -554,7 +554,7 @@ static void text_store_hit_rect(const struct text_store *store,
 	rect global_bounds;
 	size_t i;
 
-	for (i = 0; i < store->text_da->count; i++) {
+	for (i = store->text_da->count; i --> 0;) {
 		txt = store->text_da->elems + i;
 		if (txt->obj.deleted) continue;
 		if (txt->obj.group_id != group_id) continue;
@@ -624,7 +624,7 @@ static struct object_handle group_store_hit(const struct group_store *store,
 	rect global_bounds;
 	size_t i;
 
-	for (i = 0; i < store->group_da->count; i++) {
+	for (i = store->group_da->count; i --> 0;) {
 		grp = store->group_da->elems + i;
 		if (grp->obj.deleted) continue;
 		if (grp->obj.group_id != group_id) continue;
@@ -645,7 +645,7 @@ static void group_store_hit_rect(const struct group_store *store,
 	rect global_bounds;
 	size_t i;
 
-	for (i = 0; i < store->group_da->count; i++) {
+	for (i = store->group_da->count; i --> 0;) {
 		grp = store->group_da->elems + i;
 		if (grp->obj.deleted) continue;
 		if (grp->obj.group_id != group_id) continue;
