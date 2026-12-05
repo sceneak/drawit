@@ -1,15 +1,30 @@
 # Todo
-[v] !Edit existing text
-[] !Paste text from OS
 [] !TEXT mode -> more complex vim like motions and edits
+	Functionalities
+	  [] h/j/k/l
+		hl -> text_open(idx)
+	  [] w/b
+	  [] 0/$
+	  [] gg/G
+
+	  [] a, A, o, O
+
+	  [] visual
+	  [] dd, dw, cc, x
+	  [] u ?? -> part of main.c itself
+	  [] ESC
+	- MODES
+		- TEXT_VISUAL: set either start block or start line
+		- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
+		- TEXT_NORMAL: 
+[] !Paste text from OS
+
+[] !Change obj size
 [] !Basic layering
 [] !Animate (pulse, grow-shrink)
 [] !Image objects
 [] !Paste image from OS
 [] !Canvas Serialization
-[] Change obj colors
-[] Change obj size
-[] Change obj opacity
 [] Separate object distances between eachother
 
 # Future
@@ -23,6 +38,8 @@
 [] Lazer Pointer / Annotation Layer? is this needed?
 [] Canvas Export to PNG/SVG?
 [] Export Objects to OS Clipboard? maybe not ctrl+c but a command
+[] Change obj colors
+[] Change obj opacity
 
 [] Enrich Text Mode
 [] Keyboard spatial navigation in canvas

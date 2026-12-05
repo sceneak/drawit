@@ -26,7 +26,7 @@
 #define STATUS_LINE_MAX 512
 #define PEN_PT_INIT { .coord = { FLT_MAX, FLT_MAX }, .pressure = .5 }
 #define FONT_SIZE_DEFAULT 64.0
-#define DRAWIT_VER "v0.3.0-alpha"
+#define DRAWIT_VER "v0.3.2-alpha.1"
 
 /* ==============================
  * CORE DATA STRUCTURES 
@@ -117,7 +117,7 @@ struct drawit_ctx {
 
 	vec2                     drag_start, drag_end;
 
-	int                      active_text_id;
+	int                      active_text_id, last_text_id;
 
 	struct canvas            canvas;
 	struct canvas_hist       hist;
@@ -796,6 +796,7 @@ static void mode_enter_draw(void)
 
 static void command_exec(const char *str)
 {
+	struct gapbuf_caret caret;
 	struct status_line *status = &g_drawit.status_line;
 	int tmp;
 
@@ -804,20 +805,30 @@ static void command_exec(const char *str)
 		if (str[0] == 'l') {
 			g_drawit.theme = THEME_LIGHT;
 			status_line_set(status, 0, "theme=light");
-		} else if (drawit_strcasecmp(str, "dark") == 0) {
+		}
+		else if (drawit_strcasecmp(str, "dark") == 0) {
 			g_drawit.theme = THEME_DARK;
 			status_line_set(status, 0, "theme=dark");
-		} else if (drawit_strcasecmp(str, "quit") == 0) {
+		}
+		else if (drawit_strcasecmp(str, "nu") == 0 && g_drawit.last_text_id >= 0) {
+			caret = g_drawit.canvas.text_store.text_da->elems[g_drawit.last_text_id].caret;
+			status_line_set(status, 0, "Row: %d Col: %d", caret.row, caret.col);
+		}
+		else if (drawit_strcasecmp(str, "q") == 0 || drawit_strcasecmp(str, "quit") == 0) {
 			sapp_request_quit();
-		} else if (drawit_strcasecmp(str, "meta") == 0) {
+		}
+		else if (drawit_strcasecmp(str, "meta") == 0) {
 			status_line_set(status, 0, "Drawit "DRAWIT_VER" - Compiled on " __DATE__ " for "OS_STR" "ARCH_STR);
-		} else if (drawit_strcasecmp(str, "selout") == 0) {
+		}
+		else if (drawit_strcasecmp(str, "selout") == 0) {
 			g_drawit.hide_selection_outline = !g_drawit.hide_selection_outline;
 			status_line_set(status, 0, "toggle selection outline");
-		} else if (sscanf(str, "verbosity %d", &tmp) == 1) {
+		}
+		else if (sscanf(str, "verbosity %d", &tmp) == 1) {
 			g_drawit.status_line.verbosity = tmp;
 			status_line_set(status, 0, "verbosity=%d", tmp);
-		} else {
+		}
+		else {
 			status_line_set(status, 0, "unknown command");
 		}
 	}
@@ -886,10 +897,10 @@ static void mode_text_event(const sapp_event *e)
 
 	switch (e->key_code) {
 	case SAPP_KEYCODE_LEFT:
-		text_obj_cursor(t, -1);
+		text_obj_move_caret(t, CARET_LEFT);
 		break;
 	case SAPP_KEYCODE_RIGHT:
-		text_obj_cursor(t, 1);
+		text_obj_move_caret(t, CARET_RIGHT);
 		break;
 	case SAPP_KEYCODE_UP:
 		break;
@@ -902,6 +913,7 @@ static void mode_text_event(const sapp_event *e)
 		text_obj_insert(t, '\n');
 		break;
 	case SAPP_KEYCODE_ESCAPE:
+		g_drawit.last_text_id = g_drawit.active_text_id;
 		g_drawit.active_text_id = -1;
 		mode_exit();
 		break;

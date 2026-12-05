@@ -31,6 +31,8 @@ struct gapbuf {
 	char data[];
 };
 
+struct gapbuf_caret { int row, col; };
+
 static inline vec2 vec2_all(float s)
 {
 	return (vec2){s, s};
@@ -131,27 +133,32 @@ static inline struct gapbuf *gapbuf_copy(struct gapbuf *buf)
 	return copy;
 }
 
-static inline size_t gapbuf_suffix_len(const struct gapbuf *buf)
+static inline int gapbuf_suffix_len(const struct gapbuf *buf)
 {
 	return buf->capacity - buf->gap_end;
 }
 
-static inline size_t gapbuf_len(const struct gapbuf *buf)
+static inline int gapbuf_len(const struct gapbuf *buf)
 {
 	return buf->gap_start + gapbuf_suffix_len(buf);
 }
 
-static inline bool gapbuf_open(struct gapbuf *buf, size_t idx)
+static inline int gapbuf_gapsize(const struct gapbuf *buf)
+{
+	return buf->gap_end - buf->gap_start;
+}
+
+static inline bool gapbuf_open(struct gapbuf *buf, int idx)
 {
 	size_t delta;
 
-	if (idx > gapbuf_len(buf))
+	if (idx < 0 || idx > gapbuf_len(buf))
 		return false;
 
-	if (buf->gap_start == idx)
+	if (buf->gap_start == (size_t)idx)
 		return true;
 
-	if (idx < buf->gap_start) {
+	if ((size_t)idx < buf->gap_start) {
 		delta = buf->gap_start - idx; 
 
 		buf->gap_start -= delta;
@@ -206,14 +213,85 @@ static inline void gapbuf_backspace(struct gapbuf *buf)
 		buf->gap_start--;
 }
 
-static inline int gapbuf_to_actual(const struct gapbuf *buf, size_t i)
+static inline size_t gapbuf_to_actual(const struct gapbuf *buf, int idx)
+{
+	return (size_t)idx < buf->gap_start ? idx : idx + gapbuf_gapsize(buf);
+}
+
+static inline int gapbuf_to_logical(const struct gapbuf *buf, size_t i)
 {
 	return i < buf->gap_start ? i : buf->gap_end + i - buf->gap_start;
 }
 
-static inline char gapbuf_at(const struct gapbuf *buf, size_t i)
+static inline int gapbuf_next(const struct gapbuf *buf, int start, const char *chrs, size_t count)
 {
-	return buf->data[gapbuf_to_actual(buf, i)];
+	size_t i = gapbuf_to_actual(buf, start);
+
+	for (; i < buf->gap_start; i++) {
+		if (!memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+
+	if (i <= buf->gap_start) i = buf->gap_end;
+
+	for (; i < buf->capacity; i++) {
+		if (!memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+	return -1;
+}
+
+static inline int gapbuf_nextc(const struct gapbuf *buf, int start, char c)
+{
+	return gapbuf_next(buf, start, &c, 1);
+}
+
+static inline int gapbuf_prev(const struct gapbuf *buf, int start, const char *chrs, size_t count)
+{
+	size_t i = gapbuf_to_actual(buf, start) + 1;
+
+	while (i > buf->gap_end) {
+		i--;
+		if (!memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+
+	if (i > buf->gap_start) i = buf->gap_start;
+
+	while (i > 0) {
+		i--;
+		if (!memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+
+	return -1;
+}
+
+static inline int gapbuf_prevc(const struct gapbuf *buf, int start, char c)
+{
+	return gapbuf_prev(buf, start, &c, 1);
+}
+
+
+static struct gapbuf_caret gapbuf_get_caret(struct gapbuf *buf)
+{
+	struct gapbuf_caret caret = {0};
+	int idx = buf->gap_start;
+
+	idx = gapbuf_prevc(buf, idx-1, '\n');
+	caret.col = (buf->gap_start-1) - idx;
+
+	while (idx >= 0) {
+		caret.row++;
+ 		idx = gapbuf_prevc(buf, idx-1, '\n');
+	}
+
+	return caret;
+}
+
+static inline char gapbuf_at(const struct gapbuf *buf, int idx)
+{
+	return buf->data[gapbuf_to_actual(buf, idx)];
 }
 
 #endif

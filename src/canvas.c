@@ -79,12 +79,32 @@ struct stroke_store {
 struct text_obj {
 	struct object_data obj;
 
-	int            font_handle;
-	float          font_size;
-	float          line_height;
-	const color   *colors;
-	struct gapbuf *buf;
-	char           bounds_dirty;
+	int                 font_handle;
+	float               font_size;
+	float               line_height;
+	const color        *colors;
+	struct gapbuf      *buf;
+	struct gapbuf_caret caret;
+	int                 caret_maxcol;
+	char                bounds_dirty;
+};
+
+enum caret_move {
+	CARET_LEFT,
+	CARET_RIGHT,
+	CARET_DOWN,
+	CARET_UP,
+
+	CARET_NEXTWORD_START,
+	CARET_NEXTWORD_END,
+	CARET_PREVWORD_START,
+
+	CARET_LINE_START,
+	CARET_LINE_END,
+	/* CARET_PRGRPH_START, */
+	/* CARET_PRGRPH_END, */
+	CARET_BUF_START,
+	CARET_BUF_END,
 };
 
 #define T struct text_obj
@@ -462,18 +482,34 @@ static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
 static void text_obj_insert(struct text_obj *txt, unsigned char c)
 {
 	gapbuf_insert(&txt->buf, c);
+	txt->caret = gapbuf_get_caret(txt->buf);
 	txt->bounds_dirty = 1;
 }
 
 static void text_obj_backspace(struct text_obj *txt)
 {
 	gapbuf_backspace(txt->buf);
+	txt->caret = gapbuf_get_caret(txt->buf);
 	txt->bounds_dirty = 1;
 }
 
-static void text_obj_cursor(struct text_obj *txt, int dir)
+static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 {
-	gapbuf_open(txt->buf, txt->buf->gap_start+dir);
+	switch (move) {
+	case CARET_LEFT:
+		gapbuf_open(txt->buf, txt->buf->gap_start-1);
+		break;
+	case CARET_RIGHT:
+		gapbuf_open(txt->buf, txt->buf->gap_start+1);
+		break;
+	case CARET_DOWN:
+		break;
+	case CARET_UP:
+		break;
+	default: break;
+	}
+	txt->caret = gapbuf_get_caret(txt->buf);
+	txt->caret_maxcol = max(txt->caret.col, txt->caret_maxcol);
 }
 
 static void text_store__cleanup_last_deleted(struct text_store *store)
