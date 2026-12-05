@@ -220,7 +220,7 @@ static inline size_t gapbuf_to_actual(const struct gapbuf *buf, int idx)
 
 static inline int gapbuf_to_logical(const struct gapbuf *buf, size_t i)
 {
-	return i < buf->gap_start ? i : buf->gap_end + i - buf->gap_start;
+	return i < buf->gap_start ? i : i - gapbuf_gapsize(buf);
 }
 
 static inline int gapbuf_next(const struct gapbuf *buf, int start, const char *chrs, size_t count)
@@ -249,6 +249,8 @@ static inline int gapbuf_nextc(const struct gapbuf *buf, int start, char c)
 static inline int gapbuf_prev(const struct gapbuf *buf, int start, const char *chrs, size_t count)
 {
 	size_t i = gapbuf_to_actual(buf, start) + 1;
+
+	assert(i <= buf->capacity); /* start < len */
 
 	while (i > buf->gap_end) {
 		i--;

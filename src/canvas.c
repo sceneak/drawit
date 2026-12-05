@@ -483,6 +483,7 @@ static void text_obj_insert(struct text_obj *txt, unsigned char c)
 {
 	gapbuf_insert(&txt->buf, c);
 	txt->caret = gapbuf_get_caret(txt->buf);
+	txt->caret_maxcol = txt->caret.col;
 	txt->bounds_dirty = 1;
 }
 
@@ -490,26 +491,72 @@ static void text_obj_backspace(struct text_obj *txt)
 {
 	gapbuf_backspace(txt->buf);
 	txt->caret = gapbuf_get_caret(txt->buf);
+	txt->caret_maxcol = txt->caret.col;
 	txt->bounds_dirty = 1;
+}
+
+static int gapbuf_line_start(struct gapbuf *buf, int idx)
+{
+	return gapbuf_prevc(buf, idx-1, '\n') + 1;
+}
+
+static int gapbuf_line_end(struct gapbuf *buf, int idx)
+{
+	int next = gapbuf_nextc(buf, idx, '\n');
+	return next >= 0 ? next : gapbuf_len(buf);
 }
 
 static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 {
+	int idx, line_start, line_end;
+
 	switch (move) {
 	case CARET_LEFT:
-		gapbuf_open(txt->buf, txt->buf->gap_start-1);
+		line_start = gapbuf_line_start(txt->buf, txt->buf->gap_start);
+		if (txt->buf->gap_start == (size_t)line_start) return;
+
+		gapbuf_open(txt->buf, txt->buf->gap_start-1); /* overflow fine */
+		txt->caret = gapbuf_get_caret(txt->buf);
+		txt->caret_maxcol = txt->caret.col;
 		break;
 	case CARET_RIGHT:
+		line_end = gapbuf_line_end(txt->buf, txt->buf->gap_start);
+		if (txt->buf->gap_start == (size_t)line_end) return;
+
 		gapbuf_open(txt->buf, txt->buf->gap_start+1);
+		txt->caret = gapbuf_get_caret(txt->buf);
+		txt->caret_maxcol = txt->caret.col;
 		break;
 	case CARET_DOWN:
+		idx = gapbuf_nextc(txt->buf, txt->buf->gap_start, '\n');
+		if (idx == -1) return;
+
+		line_start = idx+1;
+		line_end = gapbuf_line_end(txt->buf, idx+1);
+		if (line_end - line_start < txt->caret_maxcol) {
+			gapbuf_open(txt->buf, line_end);
+		} else {
+			gapbuf_open(txt->buf, line_start + txt->caret_maxcol);
+		}
+		puts("");
+
 		break;
 	case CARET_UP:
+		idx = gapbuf_prevc(txt->buf, txt->buf->gap_start-1, '\n');
+		if (idx == -1) return;
+
+		line_start = gapbuf_line_start(txt->buf, idx);
+		line_end = idx;
+		if (line_end - line_start < txt->caret_maxcol) {
+			gapbuf_open(txt->buf, line_end);
+		} else {
+			gapbuf_open(txt->buf, line_start + txt->caret_maxcol);
+		}
+		puts("");
+
 		break;
 	default: break;
 	}
-	txt->caret = gapbuf_get_caret(txt->buf);
-	txt->caret_maxcol = max(txt->caret.col, txt->caret_maxcol);
 }
 
 static void text_store__cleanup_last_deleted(struct text_store *store)
