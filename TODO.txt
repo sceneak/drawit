@@ -13,6 +13,7 @@
 	  [] dd, dw, cc, x
 	  [] u ?? -> part of main.c itself
 	  [] ESC
+	  [] y p
 	- MODES
 		- TEXT_VISUAL: set either start block or start line
 		- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal

@@ -95,9 +95,13 @@ enum caret_move {
 	CARET_DOWN,
 	CARET_UP,
 
-	CARET_NEXTWORD_START,
-	CARET_NEXTWORD_END,
-	CARET_PREVWORD_START,
+	CARET_NEXT_CLASS_START,
+	CARET_NEXT_CLASS_END,
+	CARET_PREV_CLASS_START,
+
+	CARET_NEXT_WORD_START,
+	CARET_NEXT_WORD_END,
+	CARET_PREV_WORD_START,
 
 	CARET_LINE_START,
 	CARET_LINE_END,
@@ -193,6 +197,10 @@ static const struct object_data OBJ_DEFAULT = {
 	}
 };
 static const struct object_handle HANDLE_DEFAULT = { .id = -1, .kind = OBJECT_KIND_NONE };
+static const char H_SPACES[] = " \t\r";
+static const char SPACES[] = " \n\t\r";
+static const char PUNCTS[] = "!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
+static const char KEYWORDS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890_";
 
 
 static struct canvas canvas_create_empty()
@@ -506,6 +514,106 @@ static int gapbuf_line_end(struct gapbuf *buf, int idx)
 	return next >= 0 ? next : gapbuf_len(buf);
 }
 
+static int gapbuf_skip_space_fw(struct gapbuf *buf, int idx)
+{
+	int len = gapbuf_len(buf);
+
+	idx = gapbuf_incr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
+
+	while (idx < len && gapbuf_at(buf, idx) == '\n') {
+		idx++;
+		if (idx >= len) return len-1;
+
+		/* consecutive \n == empty line */
+		if (gapbuf_at(buf, idx) == '\n') break;
+
+		idx = gapbuf_incr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
+	}
+	return min(idx, len-1);
+}
+
+static int gapbuf_next_class_start(struct gapbuf *buf, int idx)
+{
+	char c;
+	int len = gapbuf_len(buf);
+
+	if (!len) return 0;
+
+	c = gapbuf_at(buf, idx);
+
+	if (memchr(KEYWORDS, c, ARRAY_SIZE(KEYWORDS)-1)) {
+		idx = gapbuf_incr_while(buf, idx, KEYWORDS, ARRAY_SIZE(KEYWORDS)-1);
+	}
+	else if (memchr(PUNCTS, c, ARRAY_SIZE(PUNCTS)-1)) {
+		idx = gapbuf_incr_while(buf, idx, PUNCTS, ARRAY_SIZE(PUNCTS)-1);
+	}
+	else if (c == '\n') { /* do nothing */ }
+	else {
+		idx++;
+	}
+	if (idx >= len) return len-1;
+
+	return gapbuf_skip_space_fw(buf, idx);
+}
+
+static int gapbuf_next_word_start(struct gapbuf *buf, int idx)
+{
+	int len = gapbuf_len(buf);
+
+	if (!len) return 0;
+
+	idx = gapbuf_next(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1);
+	if (idx < 0) return len-1;
+
+	return gapbuf_skip_space_fw(buf, idx);
+}
+
+static int gapbuf_skip_space_bw(struct gapbuf *buf, int idx)
+{
+	idx = gapbuf_decr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
+
+	while (idx > 0 && gapbuf_at(buf, idx) == '\n') {
+		idx--;
+		if (gapbuf_at(buf, idx) == '\n') break;
+
+		idx = gapbuf_decr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
+	}
+	return max(idx, 0);
+}
+
+static int gapbuf_prev_class_start(struct gapbuf *buf, int idx)
+{
+	char c;
+
+	idx = gapbuf_skip_space_bw(buf, idx);
+	if (idx <= 0) return 0;
+
+	c = gapbuf_at(buf, idx);
+	if (memchr(KEYWORDS, c, ARRAY_SIZE(KEYWORDS)-1)) {
+		idx = gapbuf_decr_while(buf, idx, KEYWORDS, ARRAY_SIZE(KEYWORDS)-1) + 1;
+	}
+	else if (memchr(PUNCTS, c, ARRAY_SIZE(PUNCTS)-1)) {
+		idx = gapbuf_decr_while(buf, idx, PUNCTS, ARRAY_SIZE(PUNCTS)-1) + 1;
+	}
+	else if (c == '\n') {
+		/* Needs to land on SECOND \n. */
+		idx++;
+	}
+	else {
+		idx--;
+	}
+	return max(idx, 0);
+}
+
+static int gapbuf_prev_word_start(struct gapbuf *buf, int idx)
+{
+	idx = gapbuf_skip_space_bw(buf, idx);
+	if (idx <= 0) return 0;
+
+	idx = gapbuf_prev(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1) + 1;
+	return idx; /* prev returns at least -1 */
+}
+
 static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 {
 	int idx, line_start, line_end;
@@ -516,16 +624,12 @@ static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 		if (txt->buf->gap_start == (size_t)line_start) return;
 
 		gapbuf_open(txt->buf, txt->buf->gap_start-1); /* overflow fine */
-		txt->caret = gapbuf_get_caret(txt->buf);
-		txt->caret_maxcol = txt->caret.col;
 		break;
 	case CARET_RIGHT:
 		line_end = gapbuf_line_end(txt->buf, txt->buf->gap_start);
 		if (txt->buf->gap_start == (size_t)line_end) return;
 
 		gapbuf_open(txt->buf, txt->buf->gap_start+1);
-		txt->caret = gapbuf_get_caret(txt->buf);
-		txt->caret_maxcol = txt->caret.col;
 		break;
 	case CARET_DOWN:
 		idx = gapbuf_nextc(txt->buf, txt->buf->gap_start, '\n');
@@ -538,9 +642,7 @@ static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 		} else {
 			gapbuf_open(txt->buf, line_start + txt->caret_maxcol);
 		}
-		puts("");
-
-		break;
+		return;
 	case CARET_UP:
 		idx = gapbuf_prevc(txt->buf, txt->buf->gap_start-1, '\n');
 		if (idx == -1) return;
@@ -552,11 +654,27 @@ static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 		} else {
 			gapbuf_open(txt->buf, line_start + txt->caret_maxcol);
 		}
-		puts("");
-
+		return;
+	case CARET_NEXT_CLASS_START:
+		idx = gapbuf_next_class_start(txt->buf, txt->buf->gap_start);
+		gapbuf_open(txt->buf, idx);
+		break;
+	case CARET_PREV_CLASS_START:
+		idx = gapbuf_prev_class_start(txt->buf, txt->buf->gap_start-1);
+		gapbuf_open(txt->buf, idx);
+		break;
+	case CARET_NEXT_WORD_START:
+		idx = gapbuf_next_word_start(txt->buf, txt->buf->gap_start);
+		gapbuf_open(txt->buf, idx);
+		break;
+	case CARET_PREV_WORD_START:
+		idx = gapbuf_prev_word_start(txt->buf, txt->buf->gap_start-1);
+		gapbuf_open(txt->buf, idx);
 		break;
 	default: break;
 	}
+	txt->caret = gapbuf_get_caret(txt->buf);
+	txt->caret_maxcol = txt->caret.col;
 }
 
 static void text_store__cleanup_last_deleted(struct text_store *store)
@@ -1229,3 +1347,4 @@ static int canvas_hist_redo(struct canvas_hist *hist)
 	canvas_cmd_redo(hist->cmds[hist->cursor], hist->canvas);
 	return 0;
 }
+

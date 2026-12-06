@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "util.h"
 
-#define GAPBUF_INITIAL_ALLOC 512
+#define GAPBUF_INITIAL_ALLOC 256
 
 #define COLOR_INIT_HEX(hex) {             \
                .r = ((hex) >> 24) & 0xFF, \
@@ -223,6 +223,23 @@ static inline int gapbuf_to_logical(const struct gapbuf *buf, size_t i)
 	return i < buf->gap_start ? i : i - gapbuf_gapsize(buf);
 }
 
+static inline int gapbuf_incr_while(const struct gapbuf *buf, int start, const char *chrs, size_t count)
+{
+	size_t i = gapbuf_to_actual(buf, start);
+
+	for (; i < buf->gap_start; i++) {
+		if (memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+
+	if (i <= buf->gap_start) i = buf->gap_end;
+
+	for (; i < buf->capacity; i++) {
+		if (!memchr(chrs, buf->data[i], count)) break;
+	}
+	return gapbuf_to_logical(buf, i);
+}
+
 static inline int gapbuf_next(const struct gapbuf *buf, int start, const char *chrs, size_t count)
 {
 	size_t i = gapbuf_to_actual(buf, start);
@@ -246,6 +263,27 @@ static inline int gapbuf_nextc(const struct gapbuf *buf, int start, char c)
 	return gapbuf_next(buf, start, &c, 1);
 }
 
+static inline int gapbuf_decr_while(const struct gapbuf *buf, int start, const char *chrs, size_t count)
+{
+	size_t i = gapbuf_to_actual(buf, start) + 1;
+
+	assert(i <= buf->capacity); /* start < len */
+
+	while (i > buf->gap_end) {
+		i--;
+		if (memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+
+	if (i > buf->gap_start) i = buf->gap_start;
+
+	while (i --> 0) {
+		if (memchr(chrs, buf->data[i], count)) continue;
+		return gapbuf_to_logical(buf, i);
+	}
+	return -1;
+}
+
 static inline int gapbuf_prev(const struct gapbuf *buf, int start, const char *chrs, size_t count)
 {
 	size_t i = gapbuf_to_actual(buf, start) + 1;
@@ -260,8 +298,7 @@ static inline int gapbuf_prev(const struct gapbuf *buf, int start, const char *c
 
 	if (i > buf->gap_start) i = buf->gap_start;
 
-	while (i > 0) {
-		i--;
+	while (i --> 0) {
 		if (!memchr(chrs, buf->data[i], count)) continue;
 		return gapbuf_to_logical(buf, i);
 	}

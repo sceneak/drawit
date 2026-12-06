@@ -890,6 +890,7 @@ static void mode_text_event(const sapp_event *e)
 
 	if (e->type == SAPP_EVENTTYPE_CHAR) {
 		text_obj_insert(t, (unsigned char)e->char_code);
+		text_obj_update_bounds(t, gfx->vg);
 	}
 
 	if (e->type != SAPP_EVENTTYPE_KEY_DOWN)
@@ -897,10 +898,26 @@ static void mode_text_event(const sapp_event *e)
 
 	switch (e->key_code) {
 	case SAPP_KEYCODE_LEFT:
-		text_obj_move_caret(t, CARET_LEFT);
+		if (e->modifiers & SAPP_MODIFIER_CTRL) {
+			text_obj_move_caret(t, CARET_PREV_WORD_START);
+		}
+		else if (e->modifiers & SAPP_MODIFIER_ALT) {
+			text_obj_move_caret(t, CARET_PREV_CLASS_START);
+		}
+		else {
+			text_obj_move_caret(t, CARET_LEFT);
+		}
 		break;
 	case SAPP_KEYCODE_RIGHT:
-		text_obj_move_caret(t, CARET_RIGHT);
+		if (e->modifiers & SAPP_MODIFIER_CTRL) {
+			text_obj_move_caret(t, CARET_NEXT_WORD_START);
+		}
+		else if (e->modifiers & SAPP_MODIFIER_ALT) {
+			text_obj_move_caret(t, CARET_NEXT_CLASS_START);
+		}
+		else {
+			text_obj_move_caret(t, CARET_RIGHT);
+		}
 		break;
 	case SAPP_KEYCODE_UP:
 		text_obj_move_caret(t, CARET_UP);
