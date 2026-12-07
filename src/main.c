@@ -1,18 +1,14 @@
-#define GLAD_GL_IMPLEMENTATION
 #include <glad2/gl.h>
-#undef GLAD_GL_IMPLEMENTATION
 
 #include <sokol/sokol_app.h> 
 #include <sokol/sokol_time.h>
 
-#define NANOVG_GL3_IMPLEMENTATION
+#define NANOVG_GL3
 #include <nanovg/nanovg.h>
 #include <nanovg/nanovg_gl.h>
-#undef NANOVG_GL3_IMPLEMENTATION
+#undef NANOVG_GL3
 
-#define PFH_IMPLEMENTATION
 #include <perfect-freehand/pfh.h>
-#undef PFH_IMPLEMENTATION
 
 #include <assert.h>
 #include <math.h>
@@ -26,7 +22,7 @@
 #define STATUS_LINE_MAX 512
 #define PEN_PT_INIT { .coord = { FLT_MAX, FLT_MAX }, .pressure = .5 }
 #define FONT_SIZE_DEFAULT 64.0
-#define DRAWIT_VER "v0.3.2-alpha.1"
+#define DRAWIT_VER "v0.3.2-alpha.2"
 
 /* ==============================
  * CORE DATA STRUCTURES 

@@ -1,5 +1,8 @@
 #include <perfect-freehand/pfh.h>
+#include <stdlib.h>
+#include <string.h>
 #include <assert.h>
+#include <float.h>
 #include "types.h"
 
 #define CANVAS_HIST_MAX 256

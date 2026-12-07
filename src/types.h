@@ -2,6 +2,8 @@
 #define TYPES_H
 
 #include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "util.h"
 
 #define GAPBUF_INITIAL_ALLOC 256

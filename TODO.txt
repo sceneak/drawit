@@ -1,24 +1,22 @@
 # Todo
-[] !TEXT mode -> more complex vim like motions and edits
-	Functionalities
-	  [] h/j/k/l
-		hl -> text_open(idx)
-	  [] w/b
-	  [] 0/$
-	  [] gg/G
-
-	  [] a, A, o, O
-
-	  [] visual
-	  [] dd, dw, cc, x
-	  [] u ?? -> part of main.c itself
-	  [] ESC
-	  [] y p
-	- MODES
-		- TEXT_VISUAL: set either start block or start line
-		- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
-		- TEXT_NORMAL: 
+[] !TEXT Functionalities
+	[] 0/$
+	[] gg/G
 [] !Paste text from OS
+
+[] TEXT MODES
+	- TEXT_VISUAL: set either start block or start line
+	- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
+	- TEXT_NORMAL: 
+
+[] !TEXT Functionalities 2
+	[] a, A, o, O
+
+	[] visual
+	[] dd, dw, cc, x
+	[] u ?? -> part of main.c itself
+	[] ESC
+	[] y p
 
 [] !Change obj size
 [] !Basic layering

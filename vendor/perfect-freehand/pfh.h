@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#define PFH_TAPER_NONE 0
+#define PFH_TAPER_MAX FLT_MAX
+
 typedef struct { float x, y; } pfh_vec2;
 typedef struct { pfh_vec2 coord; float pressure; } pfh_point;
 typedef float (*pfh_easing_fn)(float);
@@ -74,9 +77,6 @@ void pfh_get_stroke_outline_points(pfh_vec2_buf *dest, const pfh_stroke_point st
 
 #define PFH_PI 3.141592653589793
 #define PFH_FIXED_PI (PFH_PI + 0.0001)
-
-#define PFH_TAPER_NONE 0
-#define PFH_TAPER_MAX FLT_MAX
 
 #ifndef pfh_realloc
 	#include <stdlib.h>
