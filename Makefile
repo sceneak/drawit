@@ -75,6 +75,7 @@ else
 endif
 
 SRCS = $(SRC_DIR)/vendor.c \
+       $(SRC_DIR)/sokol.c \
        $(SRC_DIR)/main.c \
        $(wildcard $(VENDOR_DIR)/glad/*.c) \
        $(wildcard $(VENDOR_DIR)/nanovg/*.c) \
