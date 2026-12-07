@@ -498,6 +498,14 @@ static void text_obj_insert(struct text_obj *txt, unsigned char c)
 	txt->bounds_dirty = 1;
 }
 
+static void text_obj_insert_str(struct text_obj *txt, const char *str)
+{
+	gapbuf_insert_n(&txt->buf, str, strlen(str));
+	txt->caret = gapbuf_get_caret(txt->buf);
+	txt->caret_maxcol = txt->caret.col;
+	txt->bounds_dirty = 1;
+}
+
 static void text_obj_backspace(struct text_obj *txt)
 {
 	gapbuf_backspace(txt->buf);

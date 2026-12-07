@@ -884,13 +884,23 @@ static void mode_text_event(const sapp_event *e)
 
 	assert(t);
 
-	if (e->type == SAPP_EVENTTYPE_CHAR) {
+	switch(e->type) {
+	case SAPP_EVENTTYPE_CHAR:
+		if ( (e->modifiers & SAPP_MODIFIER_CTRL)
+		  || (e->modifiers & SAPP_MODIFIER_SUPER) ) {
+			return;
+		}
+
 		text_obj_insert(t, (unsigned char)e->char_code);
 		text_obj_update_bounds(t, gfx->vg);
-	}
-
-	if (e->type != SAPP_EVENTTYPE_KEY_DOWN)
 		return;
+	case SAPP_EVENTTYPE_CLIPBOARD_PASTED:
+		text_obj_insert_str(t, sapp_get_clipboard_string());
+		text_obj_update_bounds(t, gfx->vg);
+		return;
+	case SAPP_EVENTTYPE_KEY_DOWN: break;
+	default: return;
+	}
 
 	switch (e->key_code) {
 	case SAPP_KEYCODE_LEFT:
@@ -1375,12 +1385,14 @@ sapp_desc sokol_main(int argc, char* argv[]) {
 	(void)argv;
 
 	return (sapp_desc){
-		.init_cb      = init,
-		.frame_cb     = frame,
-		.event_cb     = event,
-		.cleanup_cb   = cleanup,
-		.window_title = "Drawit",
-		.icon         = {
+		.init_cb          = init,
+		.frame_cb         = frame,
+		.event_cb         = event,
+		.cleanup_cb       = cleanup,
+		.window_title     = "Drawit",
+		.enable_clipboard = true,
+		.clipboard_size = 16384,
+		.icon = {
 			.sokol_default = false,
 			.images = {{
 				.width  = 32,
@@ -1388,7 +1400,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
 				.pixels = SAPP_RANGE(APP_ICON_32x32),
 			}}
 		},
-		.swap_interval = 1,
+		.swap_interval    = 1,
 	};
 }
 

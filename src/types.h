@@ -198,15 +198,26 @@ static inline int gapbuf_grow(struct gapbuf **buf_ptr, size_t new_capacity)
 	return 0;
 }
 
-static inline void gapbuf_insert(struct gapbuf **buf_ptr, char c)
+static inline void gapbuf_insert_n(struct gapbuf **buf_ptr, const char *chrs, size_t count)
 {
 	struct gapbuf *buf = *buf_ptr;
+	size_t req_capacity = buf->capacity;
+	size_t total = gapbuf_len(buf) + count;
 
-	if (buf->gap_start >= buf->gap_end)
-		gapbuf_grow(&buf, buf->capacity*2);
-	buf->data[buf->gap_start++] = c;
+	while (total >= req_capacity) req_capacity *= 2;
+	if (buf->capacity < req_capacity) {
+		gapbuf_grow(&buf, req_capacity);
+	}
+
+	memcpy(buf->data + buf->gap_start, chrs, count);
+	buf->gap_start += count;
 
 	*buf_ptr = buf;
+}
+
+static inline void gapbuf_insert(struct gapbuf **buf_ptr, char c)
+{
+	gapbuf_insert_n(buf_ptr, &c, 1);
 }
 
 static inline void gapbuf_backspace(struct gapbuf *buf)

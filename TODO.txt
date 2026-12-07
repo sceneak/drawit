@@ -8,13 +8,14 @@
 
 [] !TEXT Functionalities 2
 	[] a, A, o, O
-	[] tabs?
+	[] tab?
 
 	[] visual
 	[] dd, dw, cc, x
-	[] u ?? -> part of main.c itself
-	[] ESC
 	[] y p
+	[] copy to os clipboard
+	[] u ?? -> part of main.c itself lah
+	[] ESC
 
 [] !Change obj size
 [] !Basic layering
