@@ -22,7 +22,8 @@
 #define STATUS_LINE_MAX 512
 #define PEN_PT_INIT { .coord = { FLT_MAX, FLT_MAX }, .pressure = .5 }
 #define FONT_SIZE_DEFAULT 64.0
-#define DRAWIT_VER "v0.3.2-alpha.2"
+#define DRAWIT_VER "v0.3.2"
+#define LEADING_RATIO 1.2f
 
 /* ==============================
  * CORE DATA STRUCTURES 
@@ -876,6 +877,8 @@ static void mode_enter_command(void)
 
 /* MODE: TEXT */
 
+static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx);
+
 static void mode_text_event(const sapp_event *e)
 {
 	struct graphic_ctx *gfx = &g_drawit.gfx;
@@ -987,17 +990,66 @@ static void mode_enter_text(int edit_id)
  * NVG DRAW FUNCS
  * ==============================
  */
+
+static inline void text_obj_nvg_context(const struct text_obj *txt, NVGcontext *ctx)
+{
+	nvgFontSize(ctx, txt->font_size);
+	nvgFontFaceId(ctx, txt->font_handle);
+	nvgTextAlign(ctx, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+}
+
+static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
+{
+	const struct gapbuf *buf = txt->buf;
+
+	size_t start = 0, i = 0;
+	float x = 0.0f, max_w = 0.0f;
+	float line_height = txt->font_size * LEADING_RATIO;
+	float y = line_height;
+
+	text_obj_nvg_context(txt, ctx);
+
+	for (;;) {
+		if (i >= buf->capacity) {
+			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
+			if (x > max_w) max_w = x;
+			break;
+		}
+		if (i == buf->gap_start && buf->gap_start != buf->gap_end) {
+			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
+			start = i = buf->gap_end;
+			continue;
+		}
+		if (buf->data[i] == '\n') {
+			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
+			if (x > max_w) max_w = x;
+
+			start = i + 1;
+			y += line_height;
+			x = 0.0f;
+		}
+		i++;
+	}
+
+	txt->obj.bounds = (rect) {
+		.x0 = 0,     .y0 = 0,
+		.x1 = max_w, .y1 = y,
+	};
+	txt->bounds_dirty = 0;
+}
+
 static inline vec2 get_cursor_offset(struct graphic_ctx *gfx, const struct text_obj *txt)
 {
 	size_t start, i;
+	float line_height = txt->font_size * LEADING_RATIO;
 	float x = 0, 
-	      y = txt->line_height/2;
+	      y = line_height/2;
 
 
 	start = 0;
 	for (i = 0; i < txt->buf->gap_start; i++) {
 		if (txt->buf->data[i] == '\n') {
-			y += txt->line_height;
+			y += line_height;
 			start = i+1;
 		}
 	}
@@ -1071,6 +1123,7 @@ void draw_obj_bounds(struct graphic_ctx *gfx, const struct object_data *obj, enu
 void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme theme, bool draw_cursor)
 {
 	const struct gapbuf *buf = txt->buf;
+	float line_height = txt->font_size * LEADING_RATIO;
 
 	size_t start, i;
 	float x = 0,
@@ -1082,7 +1135,7 @@ void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme t
 	nvgSave(gfx->vg);
 	nvgTranslate(gfx->vg, txt->obj.transl.x, txt->obj.transl.y);
 		x = 0;
-		y = txt->line_height/2;
+		y = line_height/2;
 
 		start = i = 0;
 		for (;;) {
@@ -1101,7 +1154,7 @@ void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme t
 				nvgText(gfx->vg, x, y, buf->data + start, buf->data + i);
 				start = i+1;
 
-				y += txt->line_height;
+				y += line_height;
 				x = 0;
 			}
 			i++;

@@ -1,6 +1,7 @@
 # Todo
-[] !Paste text from OS
-
+[] !TEXT Functionalities
+	[] tab
+	[] visual
 [] TEXT MODES
 	- TEXT_VISUAL: set either start block or start line
 	- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
@@ -8,9 +9,6 @@
 
 [] !TEXT Functionalities 2
 	[] a, A, o, O
-	[] tab?
-
-	[] visual
 	[] dd, dw, cc, x
 	[] y p
 	[] copy to os clipboard

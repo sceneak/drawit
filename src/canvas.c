@@ -84,7 +84,6 @@ struct text_obj {
 
 	int                 font_handle;
 	float               font_size;
-	float               line_height;
 	const color        *colors;
 	struct gapbuf      *buf;
 	struct gapbuf_caret caret;
@@ -431,63 +430,16 @@ static void stroke_store_hit_rect(const struct stroke_store *store,
 static struct text_obj text_obj_create(const color *colors, int font_handle,
                                        float font_size, vec2 transl)
 {
-	const float LEADING_RATIO = 1.2f;
 	struct text_obj txt = {
 		.obj         = OBJ_DEFAULT,
 		.font_handle = font_handle,
 		.font_size   = font_size,
-		.line_height = font_size * LEADING_RATIO,
 		.colors      = colors,
 		.buf         = gapbuf_create(GAPBUF_INITIAL_ALLOC),
 	};
 
 	txt.obj.transl = transl;
 	return txt;
-}
-
-static inline void text_obj_nvg_context(const struct text_obj *txt, NVGcontext *ctx)
-{
-	nvgFontSize(ctx, txt->font_size);
-	nvgFontFaceId(ctx, txt->font_handle);
-	nvgTextAlign(ctx, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-}
-
-static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
-{
-	const struct gapbuf *buf = txt->buf;
-	size_t start = 0, i = 0;
-	float x = 0.0f, max_w = 0.0f;
-	float h = txt->line_height;
-
-	text_obj_nvg_context(txt, ctx);
-
-	for (;;) {
-		if (i >= buf->capacity) {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			if (x > max_w) max_w = x;
-			break;
-		}
-		if (i == buf->gap_start && buf->gap_start != buf->gap_end) {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			start = i = buf->gap_end;
-			continue;
-		}
-		if (buf->data[i] == '\n') {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			if (x > max_w) max_w = x;
-
-			start = i + 1;
-			h += txt->line_height;
-			x = 0.0f;
-		}
-		i++;
-	}
-
-	txt->obj.bounds = (rect) {
-		.x0 = 0,     .y0 = 0,
-		.x1 = max_w, .y1 = h,
-	};
-	txt->bounds_dirty = 0;
 }
 
 static void text_obj_insert(struct text_obj *txt, unsigned char c)
