@@ -99,12 +99,12 @@ enum caret_move {
 	CARET_UP,
 
 	CARET_NEXT_CLASS_START,
-	CARET_NEXT_CLASS_END,
 	CARET_PREV_CLASS_START,
+	CARET_NEXT_CLASS_END,
 
 	CARET_NEXT_WORD_START,
-	CARET_NEXT_WORD_END,
 	CARET_PREV_WORD_START,
+	CARET_NEXT_WORD_END,
 
 	CARET_LINE_START,
 	CARET_LINE_END,
@@ -658,6 +658,20 @@ static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
 			gapbuf_open(txt->buf, line_start + txt->caret_maxcol);
 		}
 		return;
+	case CARET_LINE_START:
+		idx = gapbuf_line_start(txt->buf, txt->buf->gap_start);
+		gapbuf_open(txt->buf, idx);
+		break;
+	case CARET_LINE_END:
+		idx = gapbuf_line_end(txt->buf, txt->buf->gap_start);
+		gapbuf_open(txt->buf, idx);
+		break;
+	case CARET_BUF_START:
+		gapbuf_open(txt->buf, 0);
+		break;
+	case CARET_BUF_END:
+		gapbuf_open(txt->buf, gapbuf_len(txt->buf)-1);
+		break;
 	case CARET_NEXT_CLASS_START:
 		idx = gapbuf_next_class_start(txt->buf, txt->buf->gap_start);
 		gapbuf_open(txt->buf, idx);

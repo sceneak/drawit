@@ -1,7 +1,4 @@
 # Todo
-[] !TEXT Functionalities
-	[] 0/$
-	[] gg/G
 [] !Paste text from OS
 
 [] TEXT MODES
@@ -11,6 +8,7 @@
 
 [] !TEXT Functionalities 2
 	[] a, A, o, O
+	[] tabs?
 
 	[] visual
 	[] dd, dw, cc, x

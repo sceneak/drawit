@@ -921,6 +921,18 @@ static void mode_text_event(const sapp_event *e)
 	case SAPP_KEYCODE_DOWN:
 		text_obj_move_caret(t, CARET_DOWN);
 		break;
+	case SAPP_KEYCODE_HOME:
+		text_obj_move_caret(t, CARET_LINE_START);
+		break;
+	case SAPP_KEYCODE_END:
+		text_obj_move_caret(t, CARET_LINE_END);
+		break;
+	case SAPP_KEYCODE_PAGE_UP:
+		text_obj_move_caret(t, CARET_BUF_START);
+		break;
+	case SAPP_KEYCODE_PAGE_DOWN:
+		text_obj_move_caret(t, CARET_BUF_END);
+		break;
 	case SAPP_KEYCODE_BACKSPACE:
 		text_obj_backspace(t);
 		break;
