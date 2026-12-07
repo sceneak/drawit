@@ -8,6 +8,10 @@
 #include <nanovg/nanovg_gl.h>
 #undef NANOVG_GL3
 
+#ifdef _WIN32
+	#include <windows.h>
+#endif
+
 #include <perfect-freehand/pfh.h>
 
 #include <assert.h>
@@ -1269,6 +1273,7 @@ void draw_status_line(struct graphic_ctx *gfx, const struct status_line *status,
  * SOKOL APP
  * ==============================
  */
+
 void init(void) 
 {
 	struct graphic_ctx *gfx = &g_drawit.gfx;
@@ -1298,7 +1303,6 @@ void init(void)
 	mode_exit();
 
 #ifdef _WIN32
-	#include <windows.h>
 	HWND hwnd = (HWND)sapp_win32_get_hwnd();
 	ShowWindow(hwnd, SW_MAXIMIZE);
 #endif
