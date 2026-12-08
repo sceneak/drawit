@@ -957,6 +957,9 @@ static void mode_text_event(const sapp_event *e)
 	case SAPP_KEYCODE_ENTER:
 		text_obj_insert(t, '\n');
 		break;
+	case SAPP_KEYCODE_TAB:
+		text_obj_insert(t, '\t');
+		break;
 	case SAPP_KEYCODE_ESCAPE:
 		g_drawit.last_text_id = g_drawit.active_text_id;
 		g_drawit.active_text_id = -1;
@@ -1118,7 +1121,7 @@ static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
 	y = line_height;
 	while (text_obj_next_seg(txt, &seg)) {
 		if (seg.len) {
-			x = nvgTextBounds(ctx, x, y, seg.str, seg.str + seg.len, NULL);
+			x += nvgTextBounds(ctx, x, y, seg.str, seg.str + seg.len, NULL);
 		}
 
 		switch(seg.delim) {
