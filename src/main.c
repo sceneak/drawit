@@ -28,6 +28,7 @@
 #define FONT_SIZE_DEFAULT 64.0
 #define DRAWIT_VER "v0.3.2"
 #define LEADING_RATIO 1.2f
+#define TAB_SPACE 4
 
 /* ==============================
  * CORE DATA STRUCTURES 
@@ -1002,108 +1003,6 @@ static inline void text_obj_nvg_context(const struct text_obj *txt, NVGcontext *
 	nvgTextAlign(ctx, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 }
 
-static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
-{
-	const struct gapbuf *buf = txt->buf;
-
-	size_t start = 0, i = 0;
-	float x = 0.0f, max_w = 0.0f;
-	float line_height = txt->font_size * LEADING_RATIO;
-	float y = line_height;
-
-	text_obj_nvg_context(txt, ctx);
-
-	for (;;) {
-		if (i >= buf->capacity) {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			if (x > max_w) max_w = x;
-			break;
-		}
-		if (i == buf->gap_start && buf->gap_start != buf->gap_end) {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			start = i = buf->gap_end;
-			continue;
-		}
-		if (buf->data[i] == '\n') {
-			x += nvgTextBounds(ctx, x, 0, buf->data + start, buf->data + i, NULL);
-			if (x > max_w) max_w = x;
-
-			start = i + 1;
-			y += line_height;
-			x = 0.0f;
-		}
-		i++;
-	}
-
-	txt->obj.bounds = (rect) {
-		.x0 = 0,     .y0 = 0,
-		.x1 = max_w, .y1 = y,
-	};
-	txt->bounds_dirty = 0;
-}
-
-static inline vec2 get_cursor_offset(struct graphic_ctx *gfx, const struct text_obj *txt)
-{
-	size_t start, i;
-	float line_height = txt->font_size * LEADING_RATIO;
-	float x = 0, 
-	      y = line_height/2;
-
-
-	start = 0;
-	for (i = 0; i < txt->buf->gap_start; i++) {
-		if (txt->buf->data[i] == '\n') {
-			y += line_height;
-			start = i+1;
-		}
-	}
-	text_obj_nvg_context(txt, gfx->vg);
-	x = nvgTextBounds(gfx->vg, 0, 0, txt->buf->data + start, txt->buf->data + i, NULL);
-	return (vec2) { x, y };
-}
-
-static inline vec2 get_cursor_size(struct graphic_ctx *gfx, const struct text_obj *txt)
-{
-	float ascender, descender;
-	float advance;
-
-	text_obj_nvg_context(txt, gfx->vg);
-	nvgTextMetrics(gfx->vg, &ascender, &descender, NULL);
-
-	if (txt->buf->gap_end == txt->buf->capacity)
-		advance = nvgTextBounds(gfx->vg, 0, 0, " ", NULL, NULL);
-	else
-		advance = nvgTextBounds(gfx->vg, 0, 0, 
-			txt->buf->data + txt->buf->gap_end,
-			txt->buf->data + txt->buf->gap_end + 1, /* Assumes ASCII */
-			NULL
-		);
-
-	return (vec2) { advance, ascender - descender };
-}
-
-void draw_text_cursor_overlay(struct graphic_ctx *gfx,
-                              const struct text_obj *txt,
-                              enum theme theme, bool local)
-{
-	vec2 offset = get_cursor_offset(gfx, txt);
-	vec2 size = get_cursor_size(gfx, txt);
-	vec2 transl = {
-		(local ? 0 : txt->obj.transl.x) + offset.x,
-		(local ? 0 : txt->obj.transl.y) + offset.y,
-	};
-	const char *c = txt->buf->gap_end < txt->buf->capacity ? txt->buf->data + txt->buf->gap_end : " ";
-
-	nvgFillColor(gfx->vg, color_to_NVGcolor(COLORS_CONTRAST[theme]));
-	nvgBeginPath(gfx->vg);
-	nvgRect(gfx->vg, transl.x, transl.y - size.y/2, size.x, size.y); /* offset y to middle */
-	nvgFill(gfx->vg);
-
-	text_obj_nvg_context(txt, gfx->vg);
-	nvgFillColor(gfx->vg, color_to_NVGcolor(COLORS_BACKGROUND[theme]));
-	nvgText(gfx->vg, transl.x, transl.y, c, c+1); /* I give up messing with GlobalCompositeOperations */
-}
-
 void draw_bounds(struct graphic_ctx *gfx, rect bounds, const color c)
 {
 	nvgBeginPath(gfx->vg);
@@ -1124,49 +1023,125 @@ void draw_obj_bounds(struct graphic_ctx *gfx, const struct object_data *obj, enu
 	draw_bounds(gfx, global_bounds, COLORS_OUTLINE[theme]);
 }
 
+static inline vec2 get_char_size(struct graphic_ctx *gfx, char c)
+{
+	float ascender, descender;
+	float advance;
+
+	nvgTextMetrics(gfx->vg, &ascender, &descender, NULL);
+	advance = nvgTextBounds(gfx->vg, 0, 0, &c, &c + 1, NULL);
+
+	return (vec2) { advance, ascender - descender };
+}
+
+static float get_next_tab_stop(float tab_width, float x)
+{
+	return (floorf(x / tab_width) + 1.0f) * tab_width;
+}
+
+void draw_text_caret(struct graphic_ctx *gfx, vec2 pos, char c, enum theme theme)
+{
+	vec2 size = get_char_size(gfx, c);
+
+	if (size.x <= 0.01f) {
+		get_char_size(gfx, ' ');
+	}
+
+	nvgFillColor(gfx->vg, color_to_NVGcolor(COLORS_CONTRAST[theme]));
+	nvgBeginPath(gfx->vg);
+	nvgRect(gfx->vg, pos.x, pos.y - size.y/2, size.x, size.y);
+	nvgFill(gfx->vg);
+
+	nvgFillColor(gfx->vg, color_to_NVGcolor(COLORS_BACKGROUND[theme]));
+	nvgText(gfx->vg, pos.x, pos.y, &c, &c + 1);
+}
+
 void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme theme, bool draw_cursor)
 {
-	const struct gapbuf *buf = txt->buf;
-	float line_height = txt->font_size * LEADING_RATIO;
+	float line_height, tab_width;
 
-	size_t start, i;
-	float x = 0,
-	      y = 0;
+	struct text_buf_seg seg = {0};
+	float x, y;
+
+	vec2 caret_pos = {0};
+	char caret = 0;
 
 	text_obj_nvg_context(txt, gfx->vg);
-	nvgFillColor(gfx->vg, color_to_NVGcolor(txt->colors[theme]));
+	line_height = txt->font_size * LEADING_RATIO;
+	tab_width = nvgTextBounds(gfx->vg, 0, 0, " ", NULL, NULL) * TAB_SPACE;
 
+	nvgFillColor(gfx->vg, color_to_NVGcolor(txt->colors[theme]));
 	nvgSave(gfx->vg);
 	nvgTranslate(gfx->vg, txt->obj.transl.x, txt->obj.transl.y);
 		x = 0;
 		y = line_height/2;
 
-		start = i = 0;
-		for (;;) {
-			if (i >= buf->capacity) { /* NOTE: nvg already checks start != end */
-				nvgText(gfx->vg, x, y, buf->data + start, buf->data + i);
-				break;
+		while (text_obj_next_seg(txt, &seg)) {
+			if (seg.len) {
+				x = nvgText(gfx->vg, x, y, seg.str, seg.str + seg.len);
 			}
 
-			if (i == buf->gap_start && (buf->gap_start != buf->gap_end)) {
-				x = nvgText(gfx->vg, x, y, buf->data + start, buf->data + i);
-				start = i = buf->gap_end;
-				continue;
+			if (seg.is_gap_delim) {
+				caret_pos.x = x;
+				caret_pos.y = y;
+				caret = seg.delim;
 			}
 
-			if (buf->data[i] == '\n') {
-				nvgText(gfx->vg, x, y, buf->data + start, buf->data + i);
-				start = i+1;
-
+			switch(seg.delim) {
+			case '\n':
 				y += line_height;
 				x = 0;
+				break;
+			case '\t':
+				x = get_next_tab_stop(tab_width, x);
+				break;
+			default: break;
 			}
-			i++;
+
 		}
-		if (draw_cursor)
-			draw_text_cursor_overlay(gfx, txt, theme, true);
+		if (draw_cursor) draw_text_caret(gfx, caret_pos, caret, theme);
 	nvgRestore(gfx->vg);
 }
+
+static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
+{
+	float line_height, tab_width;
+
+	struct text_buf_seg seg = {0};
+	float x, y, max_w;
+
+	text_obj_nvg_context(txt, ctx);
+	line_height =  txt->font_size * LEADING_RATIO;
+	tab_width = nvgTextBounds(ctx, 0, 0, " ", NULL, NULL) * TAB_SPACE;
+
+	x = max_w = 0.0f;
+	y = line_height;
+	while (text_obj_next_seg(txt, &seg)) {
+		if (seg.len) {
+			x = nvgTextBounds(ctx, x, y, seg.str, seg.str + seg.len, NULL);
+		}
+
+		switch(seg.delim) {
+		case '\n':
+			if (x > max_w) max_w = x;
+			y += line_height;
+			x = 0;
+			break;
+		case '\t':
+			x = get_next_tab_stop(tab_width, x);
+			break;
+		default: break;
+		}
+		if (x > max_w) max_w = x;
+	}
+
+	txt->obj.bounds = (rect) {
+		.x0 = 0,     .y0 = 0,
+		.x1 = max_w, .y1 = y,
+	};
+	txt->bounds_dirty = 0;
+}
+
 
 void draw_text_store(struct graphic_ctx *gfx,
                      const struct text_store *store,

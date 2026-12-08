@@ -91,6 +91,16 @@ struct text_obj {
 	char                bounds_dirty;
 };
 
+struct text_buf_seg {
+	const char *str;
+	size_t      len;
+	size_t      next_idx;
+
+	char        delim;
+	bool        is_gap_delim;
+	bool        after_gap;
+};
+
 enum caret_move {
 	CARET_LEFT,
 	CARET_RIGHT,
@@ -440,6 +450,43 @@ static struct text_obj text_obj_create(const color *colors, int font_handle,
 
 	txt.obj.transl = transl;
 	return txt;
+}
+
+/* Stops at either seg delims or gap_start. On gap_start delim is the first chr
+ * after gap and won't be skipped on the next call for easier cursor rendering.
+ * Seg delims get skipped. */
+static bool text_obj_next_seg(const struct text_obj *txt, struct text_buf_seg *seg)
+{
+	static const char SEG_DELIMS[] = "\n\t";
+	int start_idx, delim_idx;
+
+	int len = gapbuf_len(txt->buf);
+	bool should_skip = false;
+
+	start_idx = seg->next_idx;
+
+	if (start_idx < len) {
+		delim_idx = gapbuf_next(txt->buf, min(start_idx, len-1), SEG_DELIMS, ARRAY_SIZE(SEG_DELIMS)-1);
+		if (delim_idx < 0) delim_idx = len;
+	} else {
+		if (seg->after_gap) return false;
+		delim_idx = len;
+	}
+
+	seg->is_gap_delim = false;
+	if (!seg->after_gap && (size_t)delim_idx >= txt->buf->gap_start) {
+		should_skip = (size_t)delim_idx != txt->buf->gap_start;
+
+		delim_idx = txt->buf->gap_start;
+		seg->is_gap_delim = true;
+		seg->after_gap = true;
+	}
+
+	seg->str      = txt->buf->data + gapbuf_to_actual(txt->buf, start_idx);
+	seg->len      = delim_idx - start_idx;
+	seg->delim    = delim_idx >= len ? 0 : gapbuf_at(txt->buf, delim_idx);
+	seg->next_idx = delim_idx + (should_skip ? 0 : 1);
+	return true;
 }
 
 static void text_obj_insert(struct text_obj *txt, unsigned char c)
