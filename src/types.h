@@ -328,13 +328,18 @@ static inline int gapbuf_prevc(const struct gapbuf *buf, int start, char c)
 static struct gapbuf_caret gapbuf_get_caret(struct gapbuf *buf)
 {
 	struct gapbuf_caret caret = {0};
-	int idx = buf->gap_start;
+	int idx;
 
-	idx = gapbuf_prevc(buf, idx-1, '\n');
+	if (!buf->gap_start) return caret;
+
+	idx = gapbuf_prevc(buf, buf->gap_start-1, '\n');
 	caret.col = (buf->gap_start-1) - idx;
 
-	while (idx >= 0) {
-		caret.row++;
+	for (; idx >= 0; caret.row++) {
+		if (idx == 0) {
+			idx = -1;
+			continue;
+		}
  		idx = gapbuf_prevc(buf, idx-1, '\n');
 	}
 
