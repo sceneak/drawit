@@ -150,6 +150,16 @@ static inline int gapbuf_gapsize(const struct gapbuf *buf)
 	return buf->gap_end - buf->gap_start;
 }
 
+static inline size_t gapbuf_to_actual(const struct gapbuf *buf, int idx)
+{
+	return (size_t)idx < buf->gap_start ? idx : idx + gapbuf_gapsize(buf);
+}
+
+static inline int gapbuf_to_logical(const struct gapbuf *buf, size_t i)
+{
+	return i < buf->gap_start ? i : i - gapbuf_gapsize(buf);
+}
+
 static inline bool gapbuf_open(struct gapbuf *buf, int idx)
 {
 	size_t delta;
@@ -226,14 +236,31 @@ static inline void gapbuf_backspace(struct gapbuf *buf)
 		buf->gap_start--;
 }
 
-static inline size_t gapbuf_to_actual(const struct gapbuf *buf, int idx)
+static inline void gapbuf_delete(struct gapbuf *buf)
 {
-	return (size_t)idx < buf->gap_start ? idx : idx + gapbuf_gapsize(buf);
+	if (buf->gap_end < buf->capacity)
+		buf->gap_end++;
 }
 
-static inline int gapbuf_to_logical(const struct gapbuf *buf, size_t i)
+static inline void gapbuf_delete_range(struct gapbuf *buf, int idx, int len)
 {
-	return i < buf->gap_start ? i : i - gapbuf_gapsize(buf);
+	size_t shift_size;
+	int end_idx = idx + len;
+
+	if (!len) return;
+
+	if ((size_t)end_idx <= buf->gap_start) {
+		shift_size = buf->gap_start - end_idx;
+		memmove(buf->data + idx, buf->data + end_idx, shift_size);
+		buf->gap_start -= len;
+	} else if ((size_t)idx < buf->gap_start) {
+		buf->gap_end = gapbuf_to_actual(buf, end_idx);
+		buf->gap_start = idx;
+	} else {
+		shift_size = idx - buf->gap_start;
+		memmove(buf->data + buf->gap_end + len, buf->data + buf->gap_end, shift_size);
+		buf->gap_end += len;
+	}
 }
 
 static inline int gapbuf_incr_while(const struct gapbuf *buf, int start, const char *chrs, size_t count)

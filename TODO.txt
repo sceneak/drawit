@@ -1,6 +1,5 @@
 # Todo
 [] !TEXT Functionalities
-	[] tab
 	[] visual
 [] TEXT MODES
 	- TEXT_VISUAL: set either start block or start line

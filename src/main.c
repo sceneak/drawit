@@ -889,6 +889,7 @@ static void mode_text_event(const sapp_event *e)
 	struct graphic_ctx *gfx = &g_drawit.gfx;
 	struct text_store *store = &g_drawit.canvas.text_store;
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
+	const char *str;
 
 	assert(t);
 
@@ -899,13 +900,12 @@ static void mode_text_event(const sapp_event *e)
 			return;
 		}
 
-		text_obj_insert(t, (unsigned char)e->char_code);
-		text_obj_update_bounds(t, gfx->vg);
-		return;
+		gapbuf_insert(&t->buf, (unsigned char)e->char_code);
+		break;
 	case SAPP_EVENTTYPE_CLIPBOARD_PASTED:
-		text_obj_insert_str(t, sapp_get_clipboard_string());
-		text_obj_update_bounds(t, gfx->vg);
-		return;
+		str = sapp_get_clipboard_string();
+		gapbuf_insert_n(&t->buf, str, strlen(str));
+		break;
 	case SAPP_EVENTTYPE_KEY_DOWN: break;
 	default: return;
 	}
@@ -921,7 +921,7 @@ static void mode_text_event(const sapp_event *e)
 		else {
 			text_obj_move_caret(t, CARET_LEFT);
 		}
-		break;
+		return;
 	case SAPP_KEYCODE_RIGHT:
 		if (e->modifiers & SAPP_MODIFIER_CTRL) {
 			text_obj_move_caret(t, CARET_NEXT_WORD_START);
@@ -932,33 +932,37 @@ static void mode_text_event(const sapp_event *e)
 		else {
 			text_obj_move_caret(t, CARET_RIGHT);
 		}
-		break;
+		return;
 	case SAPP_KEYCODE_UP:
 		text_obj_move_caret(t, CARET_UP);
-		break;
+		return;
 	case SAPP_KEYCODE_DOWN:
 		text_obj_move_caret(t, CARET_DOWN);
-		break;
+		return;
 	case SAPP_KEYCODE_HOME:
 		text_obj_move_caret(t, CARET_LINE_START);
-		break;
+		return;
 	case SAPP_KEYCODE_END:
 		text_obj_move_caret(t, CARET_LINE_END);
-		break;
+		return;
 	case SAPP_KEYCODE_PAGE_UP:
 		text_obj_move_caret(t, CARET_BUF_START);
-		break;
+		return;
 	case SAPP_KEYCODE_PAGE_DOWN:
 		text_obj_move_caret(t, CARET_BUF_END);
-		break;
+		return;
+
 	case SAPP_KEYCODE_BACKSPACE:
-		text_obj_backspace(t);
+		gapbuf_backspace(t->buf);
+		break;
+	case SAPP_KEYCODE_DELETE:
+		gapbuf_delete(t->buf);
 		break;
 	case SAPP_KEYCODE_ENTER:
-		text_obj_insert(t, '\n');
+		gapbuf_insert(&t->buf, '\n');
 		break;
 	case SAPP_KEYCODE_TAB:
-		text_obj_insert(t, '\t');
+		gapbuf_insert(&t->buf, '\t');
 		break;
 	case SAPP_KEYCODE_ESCAPE:
 		g_drawit.last_text_id = g_drawit.active_text_id;
@@ -968,9 +972,8 @@ static void mode_text_event(const sapp_event *e)
 	default: break;
 	}
 
-	if (t->bounds_dirty) {
-		text_obj_update_bounds(t, gfx->vg);
-	}
+	text_obj_update_bounds(t, gfx->vg);
+	text_obj_gapbuf_modified(t);
 }
 
 static void mode_enter_text(int edit_id)
