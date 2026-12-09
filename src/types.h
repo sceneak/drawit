@@ -247,6 +247,9 @@ static inline void gapbuf_delete_range(struct gapbuf *buf, int idx, int len)
 	size_t shift_size;
 	int end_idx = idx + len;
 
+	assert(idx >= 0);
+	assert(end_idx <= gapbuf_len(buf));
+
 	if (!len) return;
 
 	if ((size_t)end_idx <= buf->gap_start) {

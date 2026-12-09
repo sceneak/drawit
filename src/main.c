@@ -894,11 +894,18 @@ static void mode_text_event(const sapp_event *e)
 	const bool alt  = e->modifiers & SAPP_MODIFIER_ALT;
 	const bool super  = e->modifiers & SAPP_MODIFIER_SUPER;
 	int buf_cursor_idx = t->buf->gap_start;
+	int idx;
 
 	assert(t);
 
 	switch(e->type) {
 	case SAPP_EVENTTYPE_CHAR:
+		if (ctrl && e->char_code == 'w') {
+			idx = gapbuf_prev_word_start(t->buf, buf_cursor_idx-1);
+			gapbuf_delete_range(t->buf, idx, buf_cursor_idx - idx);
+			text_obj_gapbuf_modified(t);
+			return;
+		}
 		if (ctrl || super) return;
 		gapbuf_insert(&t->buf, (unsigned char)e->char_code);
 		break;
