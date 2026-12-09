@@ -890,16 +890,16 @@ static void mode_text_event(const sapp_event *e)
 	struct text_store *store = &g_drawit.canvas.text_store;
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
 	const char *str;
+	const bool ctrl = e->modifiers & SAPP_MODIFIER_CTRL;
+	const bool alt  = e->modifiers & SAPP_MODIFIER_ALT;
+	const bool super  = e->modifiers & SAPP_MODIFIER_SUPER;
+	int buf_cursor_idx = t->buf->gap_start;
 
 	assert(t);
 
 	switch(e->type) {
 	case SAPP_EVENTTYPE_CHAR:
-		if ( (e->modifiers & SAPP_MODIFIER_CTRL)
-		  || (e->modifiers & SAPP_MODIFIER_SUPER) ) {
-			return;
-		}
-
+		if (ctrl || super) return;
 		gapbuf_insert(&t->buf, (unsigned char)e->char_code);
 		break;
 	case SAPP_EVENTTYPE_CLIPBOARD_PASTED:
@@ -912,22 +912,22 @@ static void mode_text_event(const sapp_event *e)
 
 	switch (e->key_code) {
 	case SAPP_KEYCODE_LEFT:
-		if (e->modifiers & SAPP_MODIFIER_CTRL) {
-			text_obj_move_caret(t, CARET_PREV_WORD_START);
+		if (ctrl) {
+			text_obj_set_cursor(t, gapbuf_prev_word_start(t->buf, buf_cursor_idx-1));
 		}
-		else if (e->modifiers & SAPP_MODIFIER_ALT) {
-			text_obj_move_caret(t, CARET_PREV_CLASS_START);
+		else if (alt) {
+			text_obj_set_cursor(t, gapbuf_prev_class_start(t->buf, buf_cursor_idx-1));
 		}
 		else {
 			text_obj_move_caret(t, CARET_LEFT);
 		}
 		return;
 	case SAPP_KEYCODE_RIGHT:
-		if (e->modifiers & SAPP_MODIFIER_CTRL) {
-			text_obj_move_caret(t, CARET_NEXT_WORD_START);
+		if (ctrl) {
+			text_obj_set_cursor(t, gapbuf_next_word_start(t->buf, buf_cursor_idx));
 		}
-		else if (e->modifiers & SAPP_MODIFIER_ALT) {
-			text_obj_move_caret(t, CARET_NEXT_CLASS_START);
+		else if (alt) {
+			text_obj_set_cursor(t, gapbuf_next_class_start(t->buf, buf_cursor_idx));
 		}
 		else {
 			text_obj_move_caret(t, CARET_RIGHT);
@@ -940,16 +940,16 @@ static void mode_text_event(const sapp_event *e)
 		text_obj_move_caret(t, CARET_DOWN);
 		return;
 	case SAPP_KEYCODE_HOME:
-		text_obj_move_caret(t, CARET_LINE_START);
+		text_obj_set_cursor(t, gapbuf_line_start(t->buf, buf_cursor_idx));
 		return;
 	case SAPP_KEYCODE_END:
-		text_obj_move_caret(t, CARET_LINE_END);
+		text_obj_set_cursor(t, gapbuf_line_end(t->buf, buf_cursor_idx));
 		return;
 	case SAPP_KEYCODE_PAGE_UP:
-		text_obj_move_caret(t, CARET_BUF_START);
+		text_obj_set_cursor(t, 0);
 		return;
 	case SAPP_KEYCODE_PAGE_DOWN:
-		text_obj_move_caret(t, CARET_BUF_END);
+		text_obj_set_cursor(t, gapbuf_line_start(t->buf, gapbuf_len(t->buf)));
 		return;
 
 	case SAPP_KEYCODE_BACKSPACE:
