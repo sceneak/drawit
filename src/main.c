@@ -900,12 +900,6 @@ static void mode_text_event(const sapp_event *e)
 
 	switch(e->type) {
 	case SAPP_EVENTTYPE_CHAR:
-		if (ctrl && e->char_code == 'w') {
-			idx = gapbuf_prev_word_start(t->buf, buf_cursor_idx-1);
-			gapbuf_delete_range(t->buf, idx, buf_cursor_idx - idx);
-			text_obj_gapbuf_modified(t);
-			return;
-		}
 		if (ctrl || super) return;
 		gapbuf_insert(&t->buf, (unsigned char)e->char_code);
 		break;
@@ -970,6 +964,11 @@ static void mode_text_event(const sapp_event *e)
 		break;
 	case SAPP_KEYCODE_TAB:
 		gapbuf_insert(&t->buf, '\t');
+		break;
+	case SAPP_KEYCODE_W:
+		if (!ctrl) break;
+		idx = gapbuf_prev_word_start(t->buf, buf_cursor_idx-1);
+		gapbuf_delete_range(t->buf, idx, buf_cursor_idx - idx);
 		break;
 	case SAPP_KEYCODE_ESCAPE:
 		g_drawit.last_text_id = g_drawit.active_text_id;
