@@ -5,6 +5,7 @@
 	- TEXT_VISUAL: set either start block or start line
 	- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
 	- TEXT_NORMAL: 
+	- TEXT_REPLACE
 
 [] !TEXT Functionalities 2
 	[] a, A, o, O

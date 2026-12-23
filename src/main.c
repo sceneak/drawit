@@ -899,6 +899,18 @@ static void mode_enter_command(void)
 
 static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx);
 
+static bool parse_motion_range(const struct gapbuf *buf, const char *motion, size_t len, int *start, int *end)
+{
+	/* TODO: implemen */
+	return true;
+}
+
+static void get_line_range(struct gapbuf *buf, int *start, int *end)
+{
+	*start = gapbuf_line_start(buf, buf->gap_start);
+	*end = gapbuf_line_end(buf, buf->gap_start);
+}
+
 static void mode_text_normal_event(const sapp_event *e)
 {
 	const bool ctrl = e->modifiers & SAPP_MODIFIER_CTRL;
@@ -910,35 +922,95 @@ static void mode_text_normal_event(const sapp_event *e)
 	struct text_store *store = &g_drawit.canvas.text_store;
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
 	char *pending = g_drawit.mode_text_pending;
-	int *pending_len = &g_drawit.mode_text_pending_len;
+	size_t *pending_len = &g_drawit.mode_text_pending_len;
 
 	int buf_cursor_idx = t->buf->gap_start;
-	int idx;
+	int start, end;
+
+	(void)shift;
 
 	assert(t);
-	if (ctrl | alt | super | e->type != SAPP_EVENTTYPE_CHAR) return;
+
+	if (e->type == SAPP_EVENTTYPE_KEY_DOWN
+	 && e->key_code == SAPP_KEYCODE_ESCAPE) {
+		mode_exit();
+		return;
+	}
+	if (ctrl || alt || super || e->type != SAPP_EVENTTYPE_CHAR) return;
 
 	pending[(*pending_len)++] = e->char_code;
 
-	if (*pending_len == 0) return;
-	if (*pending_len == 1) {
-		switch(pending[(*pending_len)++]) {
-		case 'g':
-		case 'd':
-		/* case 'y': */
-		/* case 'c': */
-			return;
-		case 'G':
+	if (*pending_len < 1) return;
+	switch(pending[0]) {
+	case 'i':
+		g_drawit.mode_text = MODE_TEXT_INSERT;
+		break;
+
+	case 'h':
+		text_obj_move_caret(t, CARET_LEFT);
+		break;
+	case 'j':
+		text_obj_move_caret(t, CARET_DOWN);
+		break;
+	case 'k':
+		text_obj_move_caret(t, CARET_UP);
+		break;
+	case 'l':
+		text_obj_move_caret(t, CARET_RIGHT);
+		break;
+
+	case '0':
+		text_obj_set_cursor(t, gapbuf_line_start(t->buf, buf_cursor_idx));
+		break;
+	case '$':
+		text_obj_set_cursor(t, gapbuf_line_end(t->buf, buf_cursor_idx));
+		break;
+	case 'W':
+		text_obj_set_cursor(t, gapbuf_next_word_start(t->buf, buf_cursor_idx));
+		break;
+	case 'E': break;
+	case 'B':
+		text_obj_set_cursor(t, gapbuf_prev_word_start(t->buf, buf_cursor_idx-1));
+		break;
+	case 'w':
+		text_obj_set_cursor(t, gapbuf_next_class_start(t->buf, buf_cursor_idx));
+		break;
+	case 'e': break;
+	case 'b':
+		text_obj_set_cursor(t, gapbuf_prev_class_start(t->buf, buf_cursor_idx-1));
+		break;
+	case 'G':
+		text_obj_set_cursor(t, gapbuf_line_start(t->buf, gapbuf_len(t->buf)));
+		break;
+
+	case 'g':
+		if (*pending_len < 2) return;
+		if (pending[1] == pending[0]) {
 			text_obj_set_cursor(t, gapbuf_line_start(t->buf, gapbuf_len(t->buf)));
-			break;
-		case 'i':
-			g_drawit.mode_text = MODE_TEXT_INSERT;
-			break;
-		default: break;
 		}
-		*pending_len = 0;
+		break;
+
+	case 'V': break;
+	case 'v': break;
+	case '.': break;
+
+	case 'd': case 'c':
+		if (*pending_len < 2) return;
+		if (pending[1] == pending[0]) {
+			get_line_range(t->buf, &start, &end);
+		} else if (!parse_motion_range(t->buf, pending+1, (*pending_len)-1, &start, &end)) {
+			return;
+		}
+		if (start == end) break; /* invalid motion */
+
+		gapbuf_delete_range(t->buf, start, end);
+
+		if (pending[0] == 'c') g_drawit.mode_text = MODE_TEXT_INSERT;
+		break;
+	default: break;
 	}
 
+	*pending_len = 0;
 	text_obj_update_bounds(t, gfx->vg);
 	text_obj_gapbuf_modified(t);
 }
