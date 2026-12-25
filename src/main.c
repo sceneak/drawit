@@ -925,14 +925,18 @@ static bool parse_motion(const struct text_obj *t, const char *motion, int len, 
 	case 'W':
 		*idx = gapbuf_next_word_start(t->buf, t->buf->gap_start);
 		return true;
-	case 'E': return true;
+	case 'E':
+		*idx = gapbuf_next_word_end(t->buf, t->buf->gap_start);
+		return true;
 	case 'B':
 		*idx = gapbuf_prev_word_start(t->buf, t->buf->gap_start-1);
 		return true;
 	case 'w':
 		*idx = gapbuf_next_class_start(t->buf, t->buf->gap_start);
 		return true;
-	case 'e': return true;
+	case 'e':
+		*idx = gapbuf_next_class_end(t->buf, t->buf->gap_start);
+		return true;
 	case 'b':
 		*idx = gapbuf_prev_class_start(t->buf, t->buf->gap_start-1);
 		return true;
@@ -1085,10 +1089,10 @@ static void mode_text_insert_event(const sapp_event *e)
 		return;
 	case SAPP_KEYCODE_RIGHT:
 		if (ctrl) {
-			text_obj_set_cursor(t, gapbuf_next_word_start(t->buf, buf_cursor_idx));
+			text_obj_set_cursor(t, gapbuf_next_word_end(t->buf, buf_cursor_idx));
 		}
 		else if (alt) {
-			text_obj_set_cursor(t, gapbuf_next_class_start(t->buf, buf_cursor_idx));
+			text_obj_set_cursor(t, gapbuf_next_class_end(t->buf, buf_cursor_idx));
 		}
 		else {
 			text_obj_set_cursor(t, gapbuf_right(t->buf));
