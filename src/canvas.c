@@ -483,7 +483,24 @@ static int gapbuf_line_end(const struct gapbuf *buf, int idx)
 	return next >= 0 ? next : gapbuf_len(buf);
 }
 
-static int gapbuf_skip_hspace_fw(const struct gapbuf *buf, int idx)
+static const char *get_class_charset(char c)
+{
+	if (c == '\n') {
+		return SPACES;
+	}
+	else if (memchr(KEYWORDS, c, ARRAY_SIZE(KEYWORDS)-1)) {
+		return KEYWORDS;
+	}
+	else if (memchr(PUNCTS, c, ARRAY_SIZE(PUNCTS)-1)) {
+		return PUNCTS;
+	}
+	else if (memchr(PUNCTS, c, ARRAY_SIZE(H_SPACES)-1)) {
+		return H_SPACES;
+	}
+	return NULL;
+}
+
+static int gapbuf_skip_space_fw(const struct gapbuf *buf, int idx)
 {
 	int len = gapbuf_len(buf);
 
@@ -522,7 +539,7 @@ static int gapbuf_next_class_start(const struct gapbuf *buf, int idx)
 	}
 	if (idx >= len) return len-1;
 
-	return gapbuf_skip_hspace_fw(buf, idx);
+	return gapbuf_skip_space_fw(buf, idx);
 }
 
 static int gapbuf_next_word_start(const struct gapbuf *buf, int idx)
@@ -534,7 +551,7 @@ static int gapbuf_next_word_start(const struct gapbuf *buf, int idx)
 	idx = gapbuf_next(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1);
 	if (idx < 0) return len-1;
 
-	return gapbuf_skip_hspace_fw(buf, idx);
+	return gapbuf_skip_space_fw(buf, idx);
 }
 
 static int gapbuf_next_class_end(const struct gapbuf *buf, int idx)
@@ -613,6 +630,28 @@ static int gapbuf_prev_word_start(const struct gapbuf *buf, int idx)
 
 	idx = gapbuf_prev(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1) + 1;
 	return idx; /* prev returns at least -1 */
+}
+
+static int gapbuf_class_start(const struct gapbuf *buf, int idx)
+{
+	const char *curr_class;
+	int len = gapbuf_len(buf);
+	
+	if (!len || idx == 0) return 0;
+
+	curr_class = get_class_charset(gapbuf_at(buf, idx));
+	return gapbuf_decr_while(buf, idx, curr_class, strlen(curr_class)) + 1;
+}
+
+static int gapbuf_class_end(const struct gapbuf *buf, int idx)
+{
+	const char *curr_class;
+	int len = gapbuf_len(buf);
+	
+	if (!len || idx == 0) return 0;
+
+	curr_class = get_class_charset(gapbuf_at(buf, idx));
+	return gapbuf_incr_while(buf, idx, curr_class, strlen(curr_class)) - 1;
 }
 
 static void text_obj_set_cursor_no_override_max(struct text_obj *txt, int idx)

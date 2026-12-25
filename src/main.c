@@ -953,28 +953,95 @@ static bool parse_motion(const struct text_obj *t, const char *motion, int len, 
 	}
 }
 
-static bool parse_motion_range(const struct gapbuf *buf, const char *motion, size_t len, int *start, int *end)
+static bool parse_motion_range(const struct text_obj *t, const char *motion, size_t len, int *start, int *end)
 {
-	(void)len;
-	switch(motion[0]) {
-	case 'w':
-		if (len == 1) {
-			*start = buf->gap_start;
-			*end = gapbuf_next_class_start(buf, buf->gap_start);
+	int idx;
+	char openc, closec;
+
+	*start = t->buf->gap_start;
+
+	if (!parse_motion(t, motion, len, &idx)) return false;
+	if (idx != -1) {
+		if (motion[0] == 'j') {
+			*start = gapbuf_line_start(t->buf, *start);
+			*end = gapbuf_line_end(t->buf, idx);
 		}
-		break;
-	case 'i':
-		if (len < 2) return false;
-		break;
-	case 'a':
-		if (len < 2) return false;
-		break;
+		else if (motion[0] == 'k') {
+			*start = gapbuf_line_end(t->buf, *start);
+			*end = gapbuf_line_start(t->buf, idx);
+		}
+		else if (idx > *start) {
+			*end = idx;
+		}
+		else {
+			*end = *start;
+			*start = idx;
+		}
+		switch(motion[0]) {
+		/* inclusives */
+		case 'e':
+		case 'j': case 'k':
+			(*end)--;
+			break;
+		/* exclusives */
+		default:
+			(*end)--;
+			break;
+		}
+		return true;
 	}
-	/* TODO: implemen */
+
+	if (motion[0] != 'i' && motion[0] != 'a') goto invalid;
+
+	if (len < 2) return false;
+
+	switch(motion[1]) {
+	case 'w':
+		*start = gapbuf_class_start(t->buf, *start);
+		*end = gapbuf_class_end(t->buf, *start);
+		return true;
+	case '(': case '{': case 'b':
+	case '\'': case '\"':
+		switch(motion[1]) {
+		case '(':
+		case 'b':
+			openc = '(';
+			closec = ')';
+			break;
+		case '{':
+			openc = '{';
+			closec = '}';
+			break;
+		default:
+			openc = closec = motion[1];
+			break;
+		}
+
+		*start = gapbuf_prevc(t->buf, *start, openc);
+		if (*start == -1) {
+			*start = gapbuf_nextc(t->buf, *start, openc);
+			if (*start == -1) goto invalid;
+		}
+
+		if ((size_t)*start >= len) goto invalid;
+		*end = gapbuf_nextc(t->buf, (*start)+1, closec);
+		if (*end == -1) goto invalid;
+
+		if (motion[0] == 'i') {
+			*start += 1;
+			*end -= 1;
+		}
+		*start = min((size_t)*start, len);
+		*end = max(*start, 0);
+		return true;
+	default: goto invalid;
+	}
+invalid:
+	*start = *end = -1;
 	return true;
 }
 
-static void get_line_range(struct gapbuf *buf, int *start, int *end)
+void get_line_range(struct gapbuf *buf, int *start, int *end)
 {
 	*start = gapbuf_line_start(buf, buf->gap_start);
 	*end = gapbuf_line_end(buf, buf->gap_start);
@@ -991,13 +1058,16 @@ static void mode_text_normal_event(const sapp_event *e)
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
 	char *pending = g_drawit.mode_text_pending;
 	size_t *pending_len = &g_drawit.mode_text_pending_len;
+	struct status_line *status = &g_drawit.status_line;
 
 	int start, end;
 
 	assert(t);
 
-	if (e->type == SAPP_EVENTTYPE_KEY_DOWN
-	 && e->key_code == SAPP_KEYCODE_ESCAPE) {
+	if (e->type == SAPP_EVENTTYPE_KEY_DOWN && e->key_code == SAPP_KEYCODE_ESCAPE) {
+		if (*pending_len > 0) {
+			goto reset;
+		}
 		g_drawit.last_text_id = g_drawit.active_text_id;
 		g_drawit.active_text_id = -1;
 		mode_exit();
@@ -1006,18 +1076,25 @@ static void mode_text_normal_event(const sapp_event *e)
 	if (ctrl || alt || super || e->type != SAPP_EVENTTYPE_CHAR) return;
 
 	pending[(*pending_len)++] = e->char_code;
+	status_line_set(status, 1, "%.*s", *pending_len, pending);
 
 	if (!parse_motion(t, pending, *pending_len, &end)) return;
 	if (end != -1) {
 		if (pending[0] == 'j' || pending[0] == 'k') {
 			text_obj_set_cursor_no_override_max(t, end);
-		} else {
+		}
+		else {
 			text_obj_set_cursor(t, end);
 		}
 		goto reset;
 	}
 
 	switch(pending[0]) {
+	case 'o':
+		gapbuf_open(t->buf, gapbuf_line_end(t->buf, t->buf->gap_start));
+		gapbuf_insert(&t->buf, '\n');
+		text_obj_gapbuf_modified(t);
+		/* fall through */
 	case 'i':
 		g_drawit.mode_text = MODE_TEXT_INSERT;
 		goto reset;
@@ -1029,12 +1106,12 @@ static void mode_text_normal_event(const sapp_event *e)
 		if (*pending_len < 2) return;
 		if (pending[1] == pending[0]) {
 			get_line_range(t->buf, &start, &end);
-		} else if (!parse_motion_range(t->buf, pending+1, (*pending_len)-1, &start, &end)) {
-			goto reset;
+		} else if (!parse_motion_range(t, pending+1, (*pending_len)-1, &start, &end)) {
+			return;
 		}
-		if (start == end) goto reset; /* invalid motion */
+		if (end == -1) goto reset;
 
-		gapbuf_delete_range(t->buf, start, end);
+		gapbuf_delete_range(t->buf, start, end - start + 1); /* +1 end is inclusive */
 
 		if (pending[0] == 'c') g_drawit.mode_text = MODE_TEXT_INSERT;
 		goto reset;
@@ -1042,6 +1119,7 @@ static void mode_text_normal_event(const sapp_event *e)
 	}
 reset:
 	*pending_len = 0;
+	status_line_set(status, 1, "");
 	text_obj_update_bounds(t, gfx->vg);
 	text_obj_gapbuf_modified(t);
 }
