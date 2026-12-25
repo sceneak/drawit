@@ -101,13 +101,6 @@ struct text_buf_seg {
 	bool        after_gap;
 };
 
-enum caret_move {
-	CARET_LEFT,
-	CARET_RIGHT,
-	CARET_DOWN,
-	CARET_UP,
-};
-
 #define T struct text_obj
 #define NAME da_text_obj
 #include "da.t.h"
@@ -479,18 +472,18 @@ static void text_obj_gapbuf_modified(struct text_obj *txt)
 	txt->caret = gapbuf_get_caret(txt->buf);
 }
 
-static int gapbuf_line_start(struct gapbuf *buf, int idx)
+static int gapbuf_line_start(const struct gapbuf *buf, int idx)
 {
 	return gapbuf_prevc(buf, idx-1, '\n') + 1;
 }
 
-static int gapbuf_line_end(struct gapbuf *buf, int idx)
+static int gapbuf_line_end(const struct gapbuf *buf, int idx)
 {
 	int next = gapbuf_nextc(buf, idx, '\n');
 	return next >= 0 ? next : gapbuf_len(buf);
 }
 
-static int gapbuf_skip_space_fw(struct gapbuf *buf, int idx)
+static int gapbuf_skip_space_fw(const struct gapbuf *buf, int idx)
 {
 	int len = gapbuf_len(buf);
 
@@ -508,7 +501,7 @@ static int gapbuf_skip_space_fw(struct gapbuf *buf, int idx)
 	return min(idx, len-1);
 }
 
-static int gapbuf_next_class_start(struct gapbuf *buf, int idx)
+static int gapbuf_next_class_start(const struct gapbuf *buf, int idx)
 {
 	char c;
 	int len = gapbuf_len(buf);
@@ -532,7 +525,7 @@ static int gapbuf_next_class_start(struct gapbuf *buf, int idx)
 	return gapbuf_skip_space_fw(buf, idx);
 }
 
-static int gapbuf_next_word_start(struct gapbuf *buf, int idx)
+static int gapbuf_next_word_start(const struct gapbuf *buf, int idx)
 {
 	int len = gapbuf_len(buf);
 
@@ -544,7 +537,7 @@ static int gapbuf_next_word_start(struct gapbuf *buf, int idx)
 	return gapbuf_skip_space_fw(buf, idx);
 }
 
-static int gapbuf_skip_space_bw(struct gapbuf *buf, int idx)
+static int gapbuf_skip_space_bw(const struct gapbuf *buf, int idx)
 {
 	idx = gapbuf_decr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
 
@@ -557,7 +550,7 @@ static int gapbuf_skip_space_bw(struct gapbuf *buf, int idx)
 	return max(idx, 0);
 }
 
-static int gapbuf_prev_class_start(struct gapbuf *buf, int idx)
+static int gapbuf_prev_class_start(const struct gapbuf *buf, int idx)
 {
 	char c;
 
@@ -581,7 +574,7 @@ static int gapbuf_prev_class_start(struct gapbuf *buf, int idx)
 	return max(idx, 0);
 }
 
-static int gapbuf_prev_word_start(struct gapbuf *buf, int idx)
+static int gapbuf_prev_word_start(const struct gapbuf *buf, int idx)
 {
 	idx = gapbuf_skip_space_bw(buf, idx);
 	if (idx <= 0) return 0;
@@ -602,64 +595,54 @@ static void text_obj_set_cursor(struct text_obj *txt, int idx)
 	txt->caret_maxcol = txt->caret.col;
 }
 
-static void text_obj_move_caret(struct text_obj *txt, enum caret_move move)
+static int gapbuf_left(const struct gapbuf *buf)
+{
+	size_t line_start = (size_t)gapbuf_line_start(buf, buf->gap_start);
+	if (buf->gap_start == line_start) return buf->gap_start;
+	return buf->gap_start-1;
+}
+
+static int gapbuf_right(const struct gapbuf *buf)
+{
+	size_t line_end = (size_t)gapbuf_line_end(buf, buf->gap_start);
+	if (buf->gap_start == line_end) return buf->gap_start;
+	return buf->gap_start+1;
+}
+
+static int text_obj_up(const struct text_obj *txt)
 {
 	struct gapbuf *buf = txt->buf;
-	int idx = buf->gap_start;
-	int line_start, line_end;
-	bool override_max = true;
+	size_t line_start, line_end;
+	int idx;
 
-	switch (move) {
-	case CARET_LEFT:
-		line_start = gapbuf_line_start(buf, buf->gap_start);
-		if (buf->gap_start == (size_t)line_start) break;
+	idx = gapbuf_prevc(buf, buf->gap_start-1, '\n');
+	if (idx == -1) return buf->gap_start;
 
-		idx = buf->gap_start-1; /* overflow fine */
-		txt->caret_maxcol = txt->caret.col;
-		break;
-	case CARET_RIGHT:
-		line_end = gapbuf_line_end(buf, buf->gap_start);
-		if (buf->gap_start == (size_t)line_end) break;
-
-		idx = buf->gap_start+1;
-		txt->caret_maxcol = txt->caret.col;
-		break;
-	case CARET_DOWN:
-		idx = gapbuf_nextc(buf, buf->gap_start, '\n');
-		if (idx == -1) {
-			idx = buf->gap_start;
-			break;
-		}
-
-		line_start = idx+1;
-		line_end = gapbuf_line_end(buf, idx+1);
-		if (line_end - line_start < txt->caret_maxcol) {
-			idx = line_end;
-		} else {
-			idx = line_start + txt->caret_maxcol;
-		}
-		override_max = false;
-		break;
-	case CARET_UP:
-		idx = gapbuf_prevc(buf, buf->gap_start-1, '\n');
-		if (idx == -1) {
-			idx = buf->gap_start;
-			break;
-		}
-
-		line_start = gapbuf_line_start(buf, idx);
-		line_end = idx;
-		if (line_end - line_start < txt->caret_maxcol) {
-			idx = line_end;
-		} else {
-			idx = line_start + txt->caret_maxcol;
-		}
-		override_max = false;
-		break;
+	line_start = (size_t)gapbuf_line_start(buf, idx);
+	line_end = idx;
+	if (line_end - line_start < (size_t)txt->caret_maxcol) {
+		return line_end;
+	} else {
+		return line_start + txt->caret_maxcol;
 	}
+}
 
-	if (override_max) text_obj_set_cursor(txt, idx);
-	else text_obj_set_cursor_no_override_max(txt, idx);
+static int text_obj_down(const struct text_obj *txt)
+{
+	struct gapbuf *buf = txt->buf;
+	size_t line_start, line_end;
+	int idx;
+
+	idx = gapbuf_nextc(buf, buf->gap_start, '\n');
+	if (idx == -1) return buf->gap_start;
+
+	line_start = idx+1;
+	line_end = gapbuf_line_end(buf, idx+1);
+	if (line_end - line_start < (size_t)txt->caret_maxcol) {
+		return line_end;
+	} else {
+		return line_start + txt->caret_maxcol;
+	}
 }
 
 static void text_store__cleanup_last_deleted(struct text_store *store)
