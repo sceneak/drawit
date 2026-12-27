@@ -29,6 +29,7 @@
 #define DRAWIT_VER "v0.3.2"
 #define LEADING_RATIO 1.2f
 #define TAB_SPACE 4
+#define YANK_BUFSIZE 1024
 
 #define COLOR_DEEP_CHARCOAL COLOR_INIT_HEX(0x121212FF)
 #define COLOR_SKIN COLOR_INIT_HEX(0xF5E1D2FF)
@@ -122,15 +123,20 @@ enum select_state {
 	SELECT_MULTI_FINISH,
 };
 
+struct mode_text_ctx {
+	enum mode_text           mode;
+	char                     pending[3];
+	size_t                   pending_len;
+	char                     default_register[100];
+};
+
 struct drawit_ctx {
 	struct graphic_ctx       gfx;
 
 	enum theme               theme;
 	enum mode                mode, exit_mode;
 
-	enum mode_text           mode_text;
-	char                     mode_text_pending[3];
-	size_t                   mode_text_pending_len;
+	struct mode_text_ctx     mode_text;
 
 	struct status_line       status_line;
 
@@ -1069,11 +1075,12 @@ static void mode_text_normal_event(const sapp_event *e)
 	const bool super  = e->modifiers & SAPP_MODIFIER_SUPER;
 
 	struct graphic_ctx *gfx = &g_drawit.gfx;
+	struct status_line *status = &g_drawit.status_line;
+
+	struct mode_text_ctx *ctx = &g_drawit.mode_text;
+
 	struct text_store *store = &g_drawit.canvas.text_store;
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
-	char *pending = g_drawit.mode_text_pending;
-	size_t *pending_len = &g_drawit.mode_text_pending_len;
-	struct status_line *status = &g_drawit.status_line;
 
 	int len;
 	bool valid_caret_pos;
@@ -1084,7 +1091,7 @@ static void mode_text_normal_event(const sapp_event *e)
 	assert(t);
 
 	if (e->type == SAPP_EVENTTYPE_KEY_DOWN && e->key_code == SAPP_KEYCODE_ESCAPE) {
-		if (*pending_len > 0) {
+		if (ctx->pending_len > 0) {
 			goto reset;
 		}
 		g_drawit.last_text_id = g_drawit.active_text_id;
@@ -1094,13 +1101,13 @@ static void mode_text_normal_event(const sapp_event *e)
 	}
 	if (ctrl || alt || super || e->type != SAPP_EVENTTYPE_CHAR) return;
 
-	pending[(*pending_len)++] = e->char_code;
-	status_line_set(status, 1, "%.*s", *pending_len, pending);
+	ctx->pending[(ctx->pending_len)++] = e->char_code;
+	status_line_set(status, 1, "%.*s", ctx->pending_len, ctx->pending);
 
-	switch (parse_motion(t, pending, *pending_len, &idx)) {
+	switch (parse_motion(t, ctx->pending, ctx->pending_len, &idx)) {
 	case PARSE_PENDING: return;
 	case PARSE_DONE:
-		if (pending[0] == 'j' || pending[0] == 'k') {
+		if (ctx->pending[0] == 'j' || ctx->pending[0] == 'k') {
 			text_obj_set_cursor_no_override_max(t, idx);
 		}
 		else {
@@ -1110,39 +1117,43 @@ static void mode_text_normal_event(const sapp_event *e)
 	default: break;
 	}
 
-	switch(pending[0]) {
+	switch(ctx->pending[0]) {
 	case 'a':
 		/* can go to len, unlike gapbuf_right */
 		if (gapbuf_at(t->buf, t->buf->gap_start) != '\n') {
 			gapbuf_open(t->buf, t->buf->gap_start+1);
 		}
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'A':
 		gapbuf_open(t->buf, gapbuf_line_end(t->buf, t->buf->gap_start));
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'i':
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'I':
 		gapbuf_open(t->buf, gapbuf_line_start(t->buf, t->buf->gap_start));
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'o':
 		line_end = gapbuf_line_end(t->buf, t->buf->gap_start);
 		gapbuf_open(t->buf, line_end);
 		gapbuf_insert(&t->buf, '\n');
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'O':
 		gapbuf_open(t->buf, gapbuf_line_start(t->buf, t->buf->gap_start));
 		gapbuf_insert(&t->buf, '\n');
 		gapbuf_open(t->buf, text_obj_up(t));
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
-	case 'V': goto reset;
-	case 'v': goto reset;
+	case 'v':
+		ctx->mode = MODE_TEXT_VISUAL;
+		goto reset;
+	case 'V':
+		ctx->mode = MODE_TEXT_VISUAL_LINE;
+		goto reset;
 
 	case '.': goto reset;
 	case 'x':
@@ -1151,7 +1162,7 @@ static void mode_text_normal_event(const sapp_event *e)
 		}
 		goto reset;
 	case 'C':
-		g_drawit.mode_text = MODE_TEXT_INSERT;
+		ctx->mode = MODE_TEXT_INSERT;
 		/* fall through */
 	case 'D':
 		start = t->buf->gap_start;
@@ -1160,12 +1171,12 @@ static void mode_text_normal_event(const sapp_event *e)
 		goto reset;
 
 	case 'd': case 'c':
-		if (*pending_len < 2) return;
-		if (pending[1] == pending[0]) {
+		if (ctx->pending_len < 2) return;
+		if (ctx->pending[1] == ctx->pending[0]) {
 			get_line_range(t->buf, &start, &end);
 
 			/* fuckass vim logic */
-			if (pending[0] == 'd') {
+			if (ctx->pending[0] == 'd') {
 				if (end < len) {
 					end++; /* delete \n */
 				} else {
@@ -1174,7 +1185,7 @@ static void mode_text_normal_event(const sapp_event *e)
 				gapbuf_open(t->buf, start);
 			}
 		} else {
-			switch(parse_motion_range(t, pending+1, (*pending_len)-1, &start, &end)) {
+			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1, &start, &end)) {
 			case PARSE_PENDING: return;
 			case PARSE_DONE: break;
 			case PARSE_FAIL: goto reset;
@@ -1185,17 +1196,17 @@ static void mode_text_normal_event(const sapp_event *e)
 
 		gapbuf_delete_range(t->buf, start, end - start);
 
-		if (pending[0] == 'c') {
-		       	g_drawit.mode_text = MODE_TEXT_INSERT;
+		if (ctx->pending[0] == 'c') {
+		       	ctx->mode = MODE_TEXT_INSERT;
 		}
 		goto reset;
 	default: goto reset;
 	}
 reset:
-	*pending_len = 0;
+	ctx->pending_len = 0;
 	status_line_set(status, 1, "");
 
-	if (g_drawit.mode_text == MODE_TEXT_NORMAL) {
+	if (ctx->mode == MODE_TEXT_NORMAL) {
 		valid_caret_pos = t->buf->gap_start < (size_t)gapbuf_len(t->buf)
 			       && gapbuf_at(t->buf, t->buf->gap_start) != '\n';
 		if (!valid_caret_pos) {
@@ -1214,6 +1225,8 @@ static void mode_text_insert_event(const sapp_event *e)
 	const bool super  = e->modifiers & SAPP_MODIFIER_SUPER;
 
 	struct graphic_ctx *gfx = &g_drawit.gfx;
+	struct mode_text_ctx *ctx = &g_drawit.mode_text;
+
 	struct text_store *store = &g_drawit.canvas.text_store;
 	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
 
@@ -1297,7 +1310,7 @@ static void mode_text_insert_event(const sapp_event *e)
 		break;
 	case SAPP_KEYCODE_ESCAPE:
 		text_obj_set_cursor(t, gapbuf_left(t->buf));
-		g_drawit.mode_text = MODE_TEXT_NORMAL;
+		ctx->mode = MODE_TEXT_NORMAL;
 		break;
 	default: break;
 	}
@@ -1308,7 +1321,9 @@ static void mode_text_insert_event(const sapp_event *e)
 
 static void mode_text_event(const sapp_event *e)
 {
-	switch (g_drawit.mode_text) {
+	struct mode_text_ctx *ctx = &g_drawit.mode_text;
+
+	switch (ctx->mode) {
 	case MODE_TEXT_NORMAL:
 		mode_text_normal_event(e);
 		break;
@@ -1337,7 +1352,7 @@ static void mode_enter_text(int edit_id)
 
 	g_drawit.gfx.mouse.hide = true;
 	g_drawit.mode = MODE_TEXT;
-	g_drawit.mode_text = MODE_TEXT_INSERT;
+	g_drawit.mode_text.mode = MODE_TEXT_INSERT;
 	sapp_show_mouse(true);
 }
 
