@@ -331,7 +331,7 @@ static inline int gapbuf_prev(const struct gapbuf *buf, int start, const char *c
 {
 	size_t i = gapbuf_to_actual(buf, start) + 1;
 
-	assert(i <= buf->capacity); /* start < len */
+	assert(i <= buf->capacity && start >= 0); /* start < len */
 
 	while (i > buf->gap_end) {
 		i--;

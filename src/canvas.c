@@ -474,10 +474,11 @@ static void text_obj_gapbuf_modified(struct text_obj *txt)
 
 static int gapbuf_line_start(const struct gapbuf *buf, int idx)
 {
+	if (idx < 1) return 0;
 	return gapbuf_prevc(buf, idx-1, '\n') + 1;
 }
 
-static int gapbuf_line_end(const struct gapbuf *buf, int idx)
+static int gapbuf_line_end(const struct gapbuf *buf, int idx) /* open ended */
 {
 	int next = gapbuf_nextc(buf, idx, '\n');
 	return next >= 0 ? next : gapbuf_len(buf);
@@ -508,14 +509,14 @@ static int gapbuf_skip_space_fw(const struct gapbuf *buf, int idx)
 
 	while (idx < len && gapbuf_at(buf, idx) == '\n') {
 		idx++;
-		if (idx >= len) return len-1;
+		if (idx >= len) return len;
 
 		/* consecutive \n == empty line */
 		if (gapbuf_at(buf, idx) == '\n') break;
 
 		idx = gapbuf_incr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
 	}
-	return min(idx, len-1);
+	return idx;
 }
 
 static int gapbuf_next_class_start(const struct gapbuf *buf, int idx)
@@ -524,6 +525,7 @@ static int gapbuf_next_class_start(const struct gapbuf *buf, int idx)
 	int len = gapbuf_len(buf);
 
 	if (!len) return 0;
+	if (idx >= len) return idx;
 
 	c = gapbuf_at(buf, idx);
 
@@ -537,7 +539,7 @@ static int gapbuf_next_class_start(const struct gapbuf *buf, int idx)
 	else {
 		idx++;
 	}
-	if (idx >= len) return len-1;
+	if (idx >= len) return len;
 
 	return gapbuf_skip_space_fw(buf, idx);
 }
@@ -547,9 +549,10 @@ static int gapbuf_next_word_start(const struct gapbuf *buf, int idx)
 	int len = gapbuf_len(buf);
 
 	if (!len) return 0;
+	if (idx >= len) return idx;
 
 	idx = gapbuf_next(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1);
-	if (idx < 0) return len-1;
+	if (idx < 0) return len;
 
 	return gapbuf_skip_space_fw(buf, idx);
 }
@@ -560,15 +563,17 @@ static int gapbuf_next_class_end(const struct gapbuf *buf, int idx)
 	int len = gapbuf_len(buf);
 
 	if (!len) return 0;
-	if (++idx >= len) return len-1;
+	if (++idx >= len) return len;
 
 	idx = gapbuf_incr_while(buf, idx, SPACES, ARRAY_SIZE(SPACES) - 1);
+	if (idx >= len) return len;
+
 	c = gapbuf_at(buf, idx);
 	if (memchr(KEYWORDS, c, ARRAY_SIZE(KEYWORDS)-1)) {
-		idx = gapbuf_incr_while(buf, idx, KEYWORDS, ARRAY_SIZE(KEYWORDS)-1) - 1;
+		idx = gapbuf_incr_while(buf, idx, KEYWORDS, ARRAY_SIZE(KEYWORDS)-1);
 	}
 	else if (memchr(PUNCTS, c, ARRAY_SIZE(PUNCTS)-1)) {
-		idx = gapbuf_incr_while(buf, idx, PUNCTS, ARRAY_SIZE(PUNCTS)-1) - 1;
+		idx = gapbuf_incr_while(buf, idx, PUNCTS, ARRAY_SIZE(PUNCTS)-1);
 	}
 	return idx;
 }
@@ -578,11 +583,11 @@ static int gapbuf_next_word_end(const struct gapbuf *buf, int idx)
 	int len = gapbuf_len(buf);
 
 	if (!len) return 0;
-	if (++idx >= len) return len-1;
+	if (++idx >= len) return len;
 
-	idx = gapbuf_incr_while(buf, idx, SPACES, ARRAY_SIZE(SPACES) - 1);
-	idx = gapbuf_next(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1) - 1;
-	if (idx < 0) return len-1;
+	idx = gapbuf_incr_while(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1);
+	idx = gapbuf_next(buf, idx, SPACES, ARRAY_SIZE(SPACES)-1);
+	if (idx < 0) return len;
 	return idx;
 }
 
@@ -596,7 +601,7 @@ static int gapbuf_skip_space_bw(const struct gapbuf *buf, int idx)
 
 		idx = gapbuf_decr_while(buf, idx, H_SPACES, ARRAY_SIZE(H_SPACES) - 1);
 	}
-	return max(idx, 0);
+	return idx;
 }
 
 static int gapbuf_prev_class_start(const struct gapbuf *buf, int idx)
@@ -620,7 +625,7 @@ static int gapbuf_prev_class_start(const struct gapbuf *buf, int idx)
 	else {
 		idx--;
 	}
-	return max(idx, 0);
+	return idx;
 }
 
 static int gapbuf_prev_word_start(const struct gapbuf *buf, int idx)
@@ -648,10 +653,10 @@ static int gapbuf_class_end(const struct gapbuf *buf, int idx)
 	const char *curr_class;
 	int len = gapbuf_len(buf);
 	
-	if (!len || idx == 0) return 0;
+	if (!len) return 0;
 
 	curr_class = get_class_charset(gapbuf_at(buf, idx));
-	return gapbuf_incr_while(buf, idx, curr_class, strlen(curr_class)) - 1;
+	return gapbuf_incr_while(buf, idx, curr_class, strlen(curr_class));
 }
 
 static void text_obj_set_cursor_no_override_max(struct text_obj *txt, int idx)
@@ -686,6 +691,8 @@ static int text_obj_up(const struct text_obj *txt)
 	size_t line_start, line_end;
 	int idx;
 
+	if (!buf->gap_start) return buf->gap_start;
+
 	idx = gapbuf_prevc(buf, buf->gap_start-1, '\n');
 	if (idx == -1) return buf->gap_start;
 
@@ -708,7 +715,7 @@ static int text_obj_down(const struct text_obj *txt)
 	if (idx == -1) return buf->gap_start;
 
 	line_start = idx+1;
-	line_end = gapbuf_line_end(buf, idx+1);
+	line_end = gapbuf_line_end(buf, line_start);
 	if (line_end - line_start < (size_t)txt->caret_maxcol) {
 		return line_end;
 	} else {

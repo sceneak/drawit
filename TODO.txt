@@ -1,20 +1,11 @@
 # Todo
 [] ! Functionalities
-	[] e
-	[] visual
-[]  MODES
-	- TEXT_VISUAL: set either start block or start line
-	- TEXT_INSERT: Tabs, ctrl+backspace/w & switch to normal
-	- TEXT_NORMAL: 
-	- TEXT_REPLACE
-
-[] ! Functionalities 2
-	[] a, A, o, O
-	[] dd, dw, cc, x
+	[] V
 	[] y p
+	[] r
+	[] simple temporary vim undo/redo history
 	[] copy to os clipboard
-	[] u ?? -> part of main.c itself lah
-	[] ESC
+	[] R
 
 [] !Change obj size
 [] !Basic layering
