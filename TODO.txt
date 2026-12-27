@@ -1,14 +1,13 @@
 # Todo
 [] ! Functionalities
-	[] y p
-		[] isolate mode_text properties into its own struct
 	[] vV
-	[] r
+	[] .
+	[] R
+	[] {}
 	[] simple temporary vim undo/redo history
 		[] extract canvas_hist into its own ringbuf type
 		[] desingin undo redo
 	[] copy to os clipboard
-	[] R
 	[] di/aW no work
 
 [] !Change obj size

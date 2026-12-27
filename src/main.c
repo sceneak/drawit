@@ -29,7 +29,6 @@
 #define DRAWIT_VER "v0.3.2"
 #define LEADING_RATIO 1.2f
 #define TAB_SPACE 4
-#define YANK_BUFSIZE 1024
 
 #define COLOR_DEEP_CHARCOAL COLOR_INIT_HEX(0x121212FF)
 #define COLOR_SKIN COLOR_INIT_HEX(0xF5E1D2FF)
@@ -49,8 +48,9 @@
  * CORE DATA STRUCTURES 
  * ==============================
  */
+
 #define T char
-#define NAME string
+#define NAME da_char
 #include "da.t.h"
 
 struct camera {
@@ -123,11 +123,24 @@ enum select_state {
 	SELECT_MULTI_FINISH,
 };
 
+enum vim_optype {
+	OPTYPE_NONE,
+	OPTYPE_LINEWISE,
+	OPTYPE_CHARWISE,
+	OPTYPE_BLOCKWISE,
+};
+
 struct mode_text_ctx {
+	int                      active_text_id, last_text_id;
+
 	enum mode_text           mode;
 	char                     pending[3];
 	size_t                   pending_len;
-	char                     default_register[100];
+
+	int                      visual_anchor;
+
+	struct da_char          *default_reg;
+	enum vim_optype          default_reg_type;
 };
 
 struct drawit_ctx {
@@ -153,8 +166,6 @@ struct drawit_ctx {
 	struct canvas_checkpoint group_checkpoint;
 
 	vec2                     drag_start, drag_end;
-
-	int                      active_text_id, last_text_id;
 
 	struct canvas            canvas;
 	struct canvas_hist       hist;
@@ -833,8 +844,8 @@ static void command_exec(const char *str)
 			g_drawit.theme = THEME_DARK;
 			status_line_set(status, 0, "theme=dark");
 		}
-		else if (drawit_strcasecmp(str, "nu") == 0 && g_drawit.last_text_id >= 0) {
-			caret = g_drawit.canvas.text_store.text_da->elems[g_drawit.last_text_id].caret;
+		else if (drawit_strcasecmp(str, "nu") == 0 && g_drawit.mode_text.last_text_id >= 0) {
+			caret = g_drawit.canvas.text_store.text_da->elems[g_drawit.mode_text.last_text_id].caret;
 			status_line_set(status, 0, "Row: %d Col: %d", caret.row, caret.col);
 		}
 		else if (drawit_strcasecmp(str, "q") == 0 || drawit_strcasecmp(str, "quit") == 0) {
@@ -971,10 +982,14 @@ static enum parse_result parse_motion(const struct text_obj *t, const char *moti
 	return PARSE_DONE;
 }
 
-static enum parse_result parse_motion_range(const struct text_obj *t, const char *motion, size_t motion_len, int *start, int *end)
+static enum parse_result parse_motion_range(const struct text_obj *t,
+                                            const char *motion, size_t motion_len,
+                                            int *start, int *end, enum vim_optype *optype)
 {
 	char openc, closec;
 	int line_end, idx, len;
+
+	if (*optype) *optype = OPTYPE_CHARWISE;
 
 	*start = t->buf->gap_start;
 	len = gapbuf_len(t->buf);
@@ -997,6 +1012,7 @@ static enum parse_result parse_motion_range(const struct text_obj *t, const char
 		case 'j': case 'k':
 			*start = gapbuf_line_start(t->buf, *start);
 			*end = gapbuf_line_end(t->buf, *end);
+			if (*optype) *optype = OPTYPE_LINEWISE;
 			break;
 		case 'w':
 			line_end = gapbuf_line_end(t->buf, *start);
@@ -1068,6 +1084,70 @@ void get_line_range(struct gapbuf *buf, int *start, int *end)
 	*end = gapbuf_line_end(buf, buf->gap_start);
 }
 
+static void mode_text_yank_range(struct mode_text_ctx *ctx, struct gapbuf *buf,
+                                   int start, int end, enum vim_optype reg_type)
+{
+	DA_RESET(ctx->default_reg);
+	da_char_append_empty(&ctx->default_reg, end - start);
+	gapbuf_copy_range(ctx->default_reg->elems, buf, start, end - start);
+	ctx->default_reg_type = reg_type;
+}
+
+static void mode_text_delete_range(struct mode_text_ctx *ctx, struct gapbuf *buf,
+                                   int start, int end,
+                                   enum vim_optype reg_type, enum vim_optype del_type)
+{
+	int len = gapbuf_len(buf);
+
+	mode_text_yank_range(ctx, buf, start, end, reg_type);
+
+	switch(del_type) {
+	case OPTYPE_LINEWISE: /* delete \n */
+		if (end < len) {
+			end++;
+		} else {
+			start = max(start-1, 0);
+		}
+		/* fall through */
+	case OPTYPE_CHARWISE:
+	default:
+		gapbuf_delete_range(buf, start, end - start);
+		gapbuf_open(buf, start);
+		break;
+	}
+}
+
+static void mode_text_paste(struct mode_text_ctx *ctx, struct gapbuf **buf)
+{
+	switch(ctx->default_reg_type) {
+	case OPTYPE_LINEWISE:
+		gapbuf_open(*buf, gapbuf_line_end(*buf, (*buf)->gap_start));
+		gapbuf_insert(buf, '\n');
+		gapbuf_insert_n(buf, ctx->default_reg->elems, ctx->default_reg->count);
+		break;
+	case OPTYPE_CHARWISE:
+	default:
+		gapbuf_open(*buf, gapbuf_right(*buf));
+		gapbuf_insert_n(buf, ctx->default_reg->elems, ctx->default_reg->count);
+		break;
+	}
+}
+
+static void mode_text_paste_backwards(struct mode_text_ctx *ctx, struct gapbuf **buf)
+{
+	switch(ctx->default_reg_type) {
+	case OPTYPE_LINEWISE:
+		gapbuf_open(*buf, gapbuf_line_start(*buf, (*buf)->gap_start));
+		gapbuf_insert_n(buf, ctx->default_reg->elems, ctx->default_reg->count);
+		gapbuf_insert(buf, '\n');
+		break;
+	case OPTYPE_CHARWISE:
+	default:
+		gapbuf_insert_n(buf, ctx->default_reg->elems, ctx->default_reg->count);
+		break;
+	}
+}
+
 static void mode_text_normal_event(const sapp_event *e)
 {
 	const bool ctrl = e->modifiers & SAPP_MODIFIER_CTRL;
@@ -1080,22 +1160,23 @@ static void mode_text_normal_event(const sapp_event *e)
 	struct mode_text_ctx *ctx = &g_drawit.mode_text;
 
 	struct text_store *store = &g_drawit.canvas.text_store;
-	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
+	struct text_obj *t = store->text_da->elems + ctx->active_text_id;
 
-	int len;
 	bool valid_caret_pos;
+	enum vim_optype reg_type, del_type;
 	int start, end, idx;
-	int line_end;
+	int len, line_end;
+
+	assert(t);
 
 	len = gapbuf_len(t->buf);
-	assert(t);
 
 	if (e->type == SAPP_EVENTTYPE_KEY_DOWN && e->key_code == SAPP_KEYCODE_ESCAPE) {
 		if (ctx->pending_len > 0) {
 			goto reset;
 		}
-		g_drawit.last_text_id = g_drawit.active_text_id;
-		g_drawit.active_text_id = -1;
+		ctx->last_text_id = ctx->active_text_id;
+		ctx->active_text_id = -1;
 		mode_exit();
 		return;
 	}
@@ -1149,57 +1230,90 @@ static void mode_text_normal_event(const sapp_event *e)
 		ctx->mode = MODE_TEXT_INSERT;
 		goto reset;
 	case 'v':
-		ctx->mode = MODE_TEXT_VISUAL;
+		ctx->visual_anchor = t->buf->gap_start;
+		/* ctx->mode = MODE_TEXT_VISUAL; */
 		goto reset;
 	case 'V':
-		ctx->mode = MODE_TEXT_VISUAL_LINE;
+		ctx->visual_anchor = t->buf->gap_start;
+		/* ctx->mode = MODE_TEXT_VISUAL_LINE; */
 		goto reset;
 
-	case '.': goto reset;
-	case 'x':
-		if (t->buf->gap_start != t->buf->gap_end) {
-			gapbuf_delete(t->buf);
-		}
+	case '.':
 		goto reset;
+
+	case 'r':
+		if (ctx->pending_len < 2) return;
+		if (t->buf->gap_start >= (size_t)len) goto reset;
+		t->buf->data[t->buf->gap_end] = ctx->pending[1];
+		goto reset;
+
+	case 's':
+		ctx->mode = MODE_TEXT_INSERT;
+		/* fall through */
+	case 'x':
+		if (t->buf->gap_start >= (size_t)len) goto reset;
+
+		start = t->buf->gap_start;
+		end = start+1;
+		mode_text_delete_range(ctx, t->buf, start, end, OPTYPE_CHARWISE, OPTYPE_CHARWISE);
+		goto reset;
+
+	case 'y':
+		if (ctx->pending_len < 2) return;
+		if (ctx->pending[1] == ctx->pending[0]) {
+			get_line_range(t->buf, &start, &end);
+			reg_type = OPTYPE_LINEWISE;
+		}
+		else {
+			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1,
+			                          &start, &end, &reg_type)) {
+			case PARSE_PENDING: return;
+			case PARSE_DONE: break;
+			case PARSE_FAIL: goto reset;
+			}
+		}
+		mode_text_yank_range(ctx, t->buf, start, end, reg_type);
+		break;
+
 	case 'C':
 		ctx->mode = MODE_TEXT_INSERT;
 		/* fall through */
 	case 'D':
 		start = t->buf->gap_start;
 		end = gapbuf_line_end(t->buf, start);
-		gapbuf_delete_range(t->buf, start, end - start);
+		mode_text_delete_range(ctx, t->buf, start, end, OPTYPE_CHARWISE, OPTYPE_CHARWISE);
 		goto reset;
 
 	case 'd': case 'c':
 		if (ctx->pending_len < 2) return;
 		if (ctx->pending[1] == ctx->pending[0]) {
 			get_line_range(t->buf, &start, &end);
-
-			/* fuckass vim logic */
-			if (ctx->pending[0] == 'd') {
-				if (end < len) {
-					end++; /* delete \n */
-				} else {
-					start = max(start-1, 0);
-				}
-				gapbuf_open(t->buf, start);
-			}
-		} else {
-			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1, &start, &end)) {
+			reg_type = OPTYPE_LINEWISE;
+			del_type = ctx->pending[1] == 'c' ? OPTYPE_CHARWISE : OPTYPE_LINEWISE;
+		}
+		else {
+			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1,
+			                          &start, &end, &reg_type)) {
 			case PARSE_PENDING: return;
 			case PARSE_DONE: break;
 			case PARSE_FAIL: goto reset;
 			}
-			gapbuf_open(t->buf, end);
+			del_type = reg_type;
 		}
-
-
-		gapbuf_delete_range(t->buf, start, end - start);
+		mode_text_delete_range(ctx, t->buf, start, end, reg_type, del_type);
 
 		if (ctx->pending[0] == 'c') {
 		       	ctx->mode = MODE_TEXT_INSERT;
 		}
 		goto reset;
+
+	case 'p':
+		mode_text_paste(ctx, &t->buf);
+		goto reset;
+	case 'P':
+		mode_text_paste_backwards(ctx, &t->buf);
+		goto reset;
+
 	default: goto reset;
 	}
 reset:
@@ -1218,6 +1332,85 @@ reset:
 	text_obj_gapbuf_modified(t);
 }
 
+static void mode_text_visual_event(const sapp_event *e)
+{
+	const bool ctrl = e->modifiers & SAPP_MODIFIER_CTRL;
+	const bool alt  = e->modifiers & SAPP_MODIFIER_ALT;
+	const bool super  = e->modifiers & SAPP_MODIFIER_SUPER;
+
+	struct graphic_ctx *gfx = &g_drawit.gfx;
+	struct status_line *status = &g_drawit.status_line;
+
+	struct mode_text_ctx *ctx = &g_drawit.mode_text;
+
+	struct text_store *store = &g_drawit.canvas.text_store;
+	struct text_obj *t = store->text_da->elems + ctx->active_text_id;
+
+	int idx;
+
+	assert(t);
+
+	if (ctrl || alt || super || e->type != SAPP_EVENTTYPE_CHAR) return;
+
+	ctx->pending[(ctx->pending_len)++] = e->char_code;
+	status_line_set(status, 1, "%.*s", ctx->pending_len, ctx->pending);
+
+	switch (parse_motion(t, ctx->pending, ctx->pending_len, &idx)) {
+	case PARSE_PENDING: return;
+	case PARSE_DONE:
+		if (ctx->pending[0] == 'j' || ctx->pending[0] == 'k') {
+			text_obj_set_cursor_no_override_max(t, idx);
+		}
+		else {
+			text_obj_set_cursor(t, idx);
+		}
+		goto reset;
+	default: break;
+	}
+
+	switch(ctx->pending[0]) {
+	case 'v':
+		/* ctx->mode = MODE_TEXT_VISUAL; */
+		goto reset;
+	case 'V':
+		/* ctx->mode = MODE_TEXT_VISUAL_LINE; */
+		goto reset;
+
+	case 'r':
+		goto reset;
+
+	case 's':
+		goto reset;
+
+	case 'x':
+		goto reset;
+
+	case 'y':
+		goto reset;
+
+	case 'C': case 'D':
+	case 'd': case 'c':
+		/* mode_text_delete_range(ctx, t->buf, start, end, reg_type, del_type); */
+		if (ctx->pending[0] == 'c') {
+		       	ctx->mode = MODE_TEXT_INSERT;
+		}
+		goto reset;
+
+	case 'p': case 'P':
+		goto reset;
+
+	default: goto reset;
+	}
+reset:
+	ctx->pending_len = 0;
+	status_line_set(status, 1, "");
+
+	ctx->mode = MODE_TEXT_NORMAL;
+	text_obj_update_bounds(t, gfx->vg);
+	text_obj_gapbuf_modified(t);
+	
+}
+
 static void mode_text_insert_event(const sapp_event *e)
 {
 	const bool ctrl = e->modifiers & SAPP_MODIFIER_CTRL;
@@ -1228,7 +1421,7 @@ static void mode_text_insert_event(const sapp_event *e)
 	struct mode_text_ctx *ctx = &g_drawit.mode_text;
 
 	struct text_store *store = &g_drawit.canvas.text_store;
-	struct text_obj *t = store->text_da->elems + g_drawit.active_text_id;
+	struct text_obj *t = store->text_da->elems + ctx->active_text_id;
 
 	const char *str;
 	int buf_cursor_idx = t->buf->gap_start;
@@ -1330,6 +1523,10 @@ static void mode_text_event(const sapp_event *e)
 	case MODE_TEXT_INSERT:
 		mode_text_insert_event(e);
 		break;
+	case MODE_TEXT_VISUAL:
+	case MODE_TEXT_VISUAL_LINE:
+		mode_text_visual_event(e);
+		break;
 	default: break;
 	}
 }
@@ -1342,12 +1539,12 @@ static void mode_enter_text(int edit_id)
 	struct graphic_ctx *gfx = &g_drawit.gfx;
 
 	if (edit_id >= 0) {
-		g_drawit.active_text_id = edit_id;
+		g_drawit.mode_text.active_text_id = edit_id;
 	} else {
 		text_store_append(store, colors, gfx->font_handle, FONT_SIZE_DEFAULT, gfx->mouse.world);
 		canvas_hist_record(hist, canvas_cmd_make(CANVAS_CMD_TEXT_CREATE));
 
-		g_drawit.active_text_id = store->text_da->count-1;
+		g_drawit.mode_text.active_text_id = store->text_da->count-1;
 	}
 
 	g_drawit.gfx.mouse.hide = true;
@@ -1618,6 +1815,7 @@ void init(void)
 {
 	struct graphic_ctx *gfx = &g_drawit.gfx;
 	struct pen *pen = &g_drawit.pen;
+
 	stm_setup();
 
 	g_drawit.canvas = canvas_create_empty();
@@ -1625,6 +1823,8 @@ void init(void)
 	g_drawit.copy_buffer = canvas_create_empty();
 
 	da_object_handle_create(&g_drawit.selection_da, DA_INITIAL_CAPACITY);
+	
+	da_char_create(&g_drawit.mode_text.default_reg, DA_INITIAL_CAPACITY);
 
 	pen->colors_primary = COLORS_YELLOW;
 	pen->colors_secondary = COLORS_RED;
@@ -1754,7 +1954,7 @@ void frame(void)
 			nvgTranslate(gfx->vg, -cam->pos.x, -cam->pos.y);
 
 			draw_stroke_store(gfx, &canvas->stroke_store, g_drawit.theme);
-			draw_text_store(gfx, &canvas->text_store, g_drawit.theme, g_drawit.active_text_id);
+			draw_text_store(gfx, &canvas->text_store, g_drawit.theme, g_drawit.mode_text.active_text_id);
 			if (!g_drawit.hide_selection_outline)
 				draw_selected_bounds(gfx, canvas, g_drawit.selection_da, g_drawit.theme);
 			if (g_drawit.select_state == SELECT_MULTI_ONGOING)

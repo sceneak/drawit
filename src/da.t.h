@@ -15,6 +15,7 @@
 
 	#define DA_INITIAL_CAPACITY 64
 	#define DA_LAST(da) ((da)->elems + (da)->count-1)
+	#define DA_RESET(da) (da)->count = 0
 #endif
 
 struct NAME

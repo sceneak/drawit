@@ -26,6 +26,11 @@ typedef struct { float x, y, z; } vec3;
 typedef struct { unsigned char r, g, b, a; } color;
 typedef struct { float x0, y0, x1, y1; } rect;
 
+struct string_view {
+	const char *data;
+	size_t len;
+};
+
 struct gapbuf {	
 	size_t gap_start, 
 	       gap_end,
@@ -263,6 +268,25 @@ static inline void gapbuf_delete_range(struct gapbuf *buf, int idx, int len)
 		shift_size = idx - buf->gap_start;
 		memmove(buf->data + buf->gap_end + len, buf->data + buf->gap_end, shift_size);
 		buf->gap_end += len;
+	}
+}
+
+static inline void gapbuf_copy_range(char *dest, const struct gapbuf *buf, int idx, int len)
+{
+	int amount = 0;
+
+	assert(idx + len <= gapbuf_len(buf));
+	if (!len) return;
+
+	if ((size_t)idx < buf->gap_start) {
+		amount = min((size_t)len, buf->gap_start - idx);
+		memcpy(dest, buf->data + idx, amount);
+		len -= amount;
+	}
+
+	if (len > 0) {
+		idx = gapbuf_to_actual(buf, idx + amount);
+		memcpy(dest + amount, buf->data + idx, len);
 	}
 }
 
