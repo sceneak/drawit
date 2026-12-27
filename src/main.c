@@ -585,6 +585,7 @@ static void mode_enter_normal(void)
 	sapp_show_mouse(false);
 
 	selection->count = 0;
+	g_drawit.select_state = SELECT_HOVER_ONE;
 }
 
 /* MODE: SELECT */
@@ -640,6 +641,8 @@ static void mode_select_event(const sapp_event *e)
 		case 'i':
 			if (!g_drawit.selection_da->count) break;
 			if (g_drawit.selection_da->elems[0].kind != OBJECT_KIND_TEXT) break;
+
+			mode_exit();
 			mode_enter_text(g_drawit.selection_da->elems[0].id);
 			break;
 		default: break;

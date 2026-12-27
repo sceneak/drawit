@@ -3,12 +3,12 @@
 	[] vV
 	[] .
 	[] R
+	[] f
 	[] {}
 	[] simple temporary vim undo/redo history
 		[] extract canvas_hist into its own ringbuf type
 		[] desingin undo redo
 	[] copy to os clipboard
-	[] di/aW no work
 
 [] !Change obj size
 [] !Basic layering
