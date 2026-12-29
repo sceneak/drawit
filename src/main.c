@@ -101,7 +101,6 @@ enum mode_text {
 	MODE_TEXT_NORMAL,
 	MODE_TEXT_INSERT,
 	MODE_TEXT_VISUAL,
-	MODE_TEXT_VISUAL_LINE
 };
 
 struct pen {
@@ -138,6 +137,7 @@ struct mode_text_ctx {
 	size_t                   pending_len;
 
 	int                      visual_anchor;
+	enum vim_optype          visual_type;
 
 	struct da_char          *default_reg;
 	enum vim_optype          default_reg_type;
@@ -923,7 +923,7 @@ enum parse_result {
 	PARSE_FAIL,
 };
 
-static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx);
+static void text_obj_update_bounds(struct text_obj *t, NVGcontext *ctx);
 
 static enum parse_result parse_motion(const struct text_obj *t, const char *motion, int motion_len, int *idx)
 {
@@ -1067,7 +1067,7 @@ static enum parse_result parse_motion_range(const struct text_obj *t,
 		if ((*start)+1 > len) return PARSE_FAIL;
 		*end = gapbuf_nextc(t->buf, (*start)+1, closec);
 		if (*end == -1) return PARSE_FAIL;
-		(*end)++; /* [start, end) */
+		(*end)++;
 
 		if (motion[0] == 'i') {
 			*start += 1;
@@ -1234,11 +1234,13 @@ static void mode_text_normal_event(const sapp_event *e)
 		goto reset;
 	case 'v':
 		ctx->visual_anchor = t->buf->gap_start;
-		/* ctx->mode = MODE_TEXT_VISUAL; */
+		ctx->mode = MODE_TEXT_VISUAL;
+		ctx->visual_type = OPTYPE_CHARWISE;
 		goto reset;
 	case 'V':
 		ctx->visual_anchor = t->buf->gap_start;
-		/* ctx->mode = MODE_TEXT_VISUAL_LINE; */
+		ctx->mode = MODE_TEXT_VISUAL;
+		ctx->visual_type = OPTYPE_LINEWISE;
 		goto reset;
 
 	case '.':
@@ -1353,6 +1355,9 @@ static void mode_text_visual_event(const sapp_event *e)
 
 	assert(t);
 
+	if (e->type == SAPP_EVENTTYPE_KEY_DOWN && e->key_code == SAPP_KEYCODE_ESCAPE) {
+		goto finish;
+	}
 	if (ctrl || alt || super || e->type != SAPP_EVENTTYPE_CHAR) return;
 
 	ctx->pending[(ctx->pending_len)++] = e->char_code;
@@ -1373,23 +1378,23 @@ static void mode_text_visual_event(const sapp_event *e)
 
 	switch(ctx->pending[0]) {
 	case 'v':
-		/* ctx->mode = MODE_TEXT_VISUAL; */
-		goto reset;
+		ctx->visual_type = OPTYPE_CHARWISE;
+		return;
 	case 'V':
-		/* ctx->mode = MODE_TEXT_VISUAL_LINE; */
-		goto reset;
+		ctx->visual_type = OPTYPE_LINEWISE;
+		return;
 
 	case 'r':
-		goto reset;
+		goto finish;
 
 	case 's':
-		goto reset;
+		goto finish;
 
 	case 'x':
-		goto reset;
+		goto finish;
 
 	case 'y':
-		goto reset;
+		goto finish;
 
 	case 'C': case 'D':
 	case 'd': case 'c':
@@ -1397,18 +1402,20 @@ static void mode_text_visual_event(const sapp_event *e)
 		if (ctx->pending[0] == 'c') {
 		       	ctx->mode = MODE_TEXT_INSERT;
 		}
-		goto reset;
+		goto finish;
 
 	case 'p': case 'P':
-		goto reset;
+		goto finish;
 
-	default: goto reset;
+	default: goto finish;
 	}
+
+finish:
+	ctx->mode = MODE_TEXT_NORMAL;
 reset:
 	ctx->pending_len = 0;
 	status_line_set(status, 1, "");
 
-	ctx->mode = MODE_TEXT_NORMAL;
 	text_obj_update_bounds(t, gfx->vg);
 	text_obj_gapbuf_modified(t);
 	
@@ -1527,7 +1534,6 @@ static void mode_text_event(const sapp_event *e)
 		mode_text_insert_event(e);
 		break;
 	case MODE_TEXT_VISUAL:
-	case MODE_TEXT_VISUAL_LINE:
 		mode_text_visual_event(e);
 		break;
 	default: break;
@@ -1561,11 +1567,32 @@ static void mode_enter_text(int edit_id)
  * ==============================
  */
 
-static inline void text_obj_nvg_context(const struct text_obj *txt, NVGcontext *ctx)
+static inline void text_obj_set_nvg_ctx(const struct text_obj *t, NVGcontext *ctx, float *line_height, float *tab_width)
 {
-	nvgFontSize(ctx, txt->font_size);
-	nvgFontFaceId(ctx, txt->font_handle);
+	nvgFontSize(ctx, t->font_size);
+	nvgFontFaceId(ctx, t->font_handle);
 	nvgTextAlign(ctx, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+
+	if (line_height) *line_height = t->font_size * LEADING_RATIO;
+	if (tab_width) *tab_width = nvgTextBounds(ctx, 0, 0, " ", NULL, NULL) * TAB_SPACE;
+}
+
+static void text_obj_anchor_to_range(struct text_obj *t, int anchor, enum vim_optype anchor_type, int *start, int *end)
+{
+	*start = min(anchor, (int)t->buf->gap_start);
+	*end = max(anchor, (int)t->buf->gap_start);
+
+	switch(anchor_type) {
+	case OPTYPE_LINEWISE:
+		*start = gapbuf_line_start(t->buf, *start);
+		*end = gapbuf_line_end(t->buf, *end);
+		break;
+	case OPTYPE_CHARWISE:
+	default:
+		break;
+	}
+	(*end)++; /* +1 end included */
+	return;
 }
 
 void draw_bounds(struct graphic_ctx *gfx, rect bounds, const color c)
@@ -1604,6 +1631,98 @@ static float get_next_tab_stop(float tab_width, float x)
 	return (floorf(x / tab_width) + 1.0f) * tab_width;
 }
 
+void draw_text(struct graphic_ctx *gfx, const struct text_obj *t, enum theme theme)
+{
+	float line_height, tab_width;
+
+	float x, y;
+	struct text_buf_seg seg = {0};
+
+	text_obj_set_nvg_ctx(t, gfx->vg, &line_height, &tab_width);
+
+	nvgSave(gfx->vg);
+	nvgFillColor(gfx->vg, color_to_NVGcolor(t->colors[theme]));
+	nvgTranslate(gfx->vg, t->obj.transl.x, t->obj.transl.y);
+		x = 0;
+		y = line_height/2;
+		while (text_obj_next_seg(t, &seg)) {
+			if (seg.len) {
+				x = nvgText(gfx->vg, x, y, seg.str, seg.str + seg.len);
+			}
+
+			switch(seg.delim) {
+			case '\n':
+				y += line_height;
+				x = 0;
+				break;
+			case '\t':
+				x = get_next_tab_stop(tab_width, x);
+				break;
+			default: break;
+			}
+		}
+	nvgRestore(gfx->vg);
+}
+
+struct text_draw_seg {
+	struct text_buf_seg base;
+
+	bool ignore_visual;
+	int visual_start, visual_end;
+
+	int idx;
+	size_t len;
+	const char *str;
+
+	bool is_visual;
+	bool is_gap_delim;
+	char delim;
+
+};
+
+static bool text_draw_next_seg(const struct text_obj *t, struct text_draw_seg *seg)
+{
+	bool overlaps;
+
+	if (seg->idx + seg->len < seg->base.idx + seg->base.len) {
+		seg->idx += seg->len;
+		seg->str += seg->len;
+		seg->len = seg->base.len - (seg->idx - seg->base.idx);
+	} else {
+		if (!text_obj_next_seg(t, &seg->base)) return false;
+
+		seg->idx = seg->base.idx;
+		seg->len = seg->base.len;
+		seg->str = seg->base.str;
+	}
+
+	seg->delim = seg->base.delim;
+	seg->is_gap_delim = seg->base.is_gap_delim;
+	seg->is_visual = false;
+
+	if (seg->ignore_visual) return true;
+
+	overlaps = seg->idx < seg->visual_end
+		   && seg->idx + seg->len > (size_t)seg->visual_start;
+	if (!overlaps) return true;
+
+	if (seg->idx < seg->visual_start) {
+		seg->len = seg->visual_start - seg->idx;
+
+		seg->delim = '\0';
+		seg->is_gap_delim = false;
+	} else if (seg->idx + seg->len <= (size_t)seg->visual_end) {
+		seg->is_visual = true;
+	} else {
+		seg->len = seg->visual_end - seg->idx;
+
+		seg->delim = '\0';
+		seg->is_gap_delim = false;
+		seg->is_visual = true;
+	}
+	return true;
+}
+
 void draw_text_caret(struct graphic_ctx *gfx, vec2 pos, char c, enum theme theme)
 {
 	vec2 size = get_char_size(gfx, c);
@@ -1621,28 +1740,44 @@ void draw_text_caret(struct graphic_ctx *gfx, vec2 pos, char c, enum theme theme
 	nvgText(gfx->vg, pos.x, pos.y, &c, &c + 1);
 }
 
-void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme theme, bool draw_cursor)
+void draw_active_text(struct graphic_ctx *gfx, const struct text_obj *t,
+                      bool ignore_visual, int visual_start, int visual_end, enum theme theme)
 {
 	float line_height, tab_width;
+	float x, y, advance;
+	struct text_draw_seg seg = {
+		.ignore_visual = ignore_visual,
+		.visual_start = visual_start,
+		.visual_end = visual_end,
+	};
+	color semitransparent = COLORS_CONTRAST[theme];
+	semitransparent.a = 0.6 * 255;
 
-	struct text_buf_seg seg = {0};
-	float x, y;
-
+	float select_height;
 	vec2 caret_pos = {0};
 	char caret = 0;
 
-	text_obj_nvg_context(txt, gfx->vg);
-	line_height = txt->font_size * LEADING_RATIO;
-	tab_width = nvgTextBounds(gfx->vg, 0, 0, " ", NULL, NULL) * TAB_SPACE;
+	text_obj_set_nvg_ctx(t, gfx->vg, &line_height, &tab_width);
+	select_height = get_char_size(gfx, ' ').y; /* it is what it is */
 
-	nvgFillColor(gfx->vg, color_to_NVGcolor(txt->colors[theme]));
 	nvgSave(gfx->vg);
-	nvgTranslate(gfx->vg, txt->obj.transl.x, txt->obj.transl.y);
+	nvgTranslate(gfx->vg, t->obj.transl.x, t->obj.transl.y);
 		x = 0;
 		y = line_height/2;
-
-		while (text_obj_next_seg(txt, &seg)) {
+		while (text_draw_next_seg(t, &seg)) {
 			if (seg.len) {
+				if (seg.is_visual) {
+					advance = nvgTextBounds(gfx->vg, x, y, seg.str, seg.str + seg.len, NULL);
+
+					nvgBeginPath(gfx->vg);
+					nvgFillColor(gfx->vg, color_to_NVGcolor(semitransparent));
+					nvgRect(gfx->vg, x, y - select_height/2, advance, select_height);
+					nvgFill(gfx->vg);
+
+					nvgFillColor(gfx->vg, color_to_NVGcolor(COLORS_BACKGROUND[theme]));
+				} else {
+					nvgFillColor(gfx->vg, color_to_NVGcolor(t->colors[theme]));
+				}
 				x = nvgText(gfx->vg, x, y, seg.str, seg.str + seg.len);
 			}
 
@@ -1662,26 +1797,23 @@ void draw_text(struct graphic_ctx *gfx, const struct text_obj *txt, enum theme t
 				break;
 			default: break;
 			}
-
 		}
-		if (draw_cursor) draw_text_caret(gfx, caret_pos, caret, theme);
+		draw_text_caret(gfx, caret_pos, caret, theme);
 	nvgRestore(gfx->vg);
 }
 
-static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
+static void text_obj_update_bounds(struct text_obj *t, NVGcontext *ctx)
 {
 	float line_height, tab_width;
 
 	struct text_buf_seg seg = {0};
 	float x, y, max_w;
 
-	text_obj_nvg_context(txt, ctx);
-	line_height =  txt->font_size * LEADING_RATIO;
-	tab_width = nvgTextBounds(ctx, 0, 0, " ", NULL, NULL) * TAB_SPACE;
+	text_obj_set_nvg_ctx(t, ctx, &line_height, &tab_width);
 
 	x = max_w = 0.0f;
 	y = line_height;
-	while (text_obj_next_seg(txt, &seg)) {
+	while (text_obj_next_seg(t, &seg)) {
 		if (seg.len) {
 			x += nvgTextBounds(ctx, x, y, seg.str, seg.str + seg.len, NULL);
 		}
@@ -1700,27 +1832,35 @@ static void text_obj_update_bounds(struct text_obj *txt, NVGcontext *ctx)
 		if (x > max_w) max_w = x;
 	}
 
-	txt->obj.bounds = (rect) {
+	t->obj.bounds = (rect) {
 		.x0 = 0,     .y0 = 0,
 		.x1 = max_w, .y1 = y,
 	};
-	txt->bounds_dirty = 0;
+	t->bounds_dirty = 0;
 }
 
 
-void draw_text_store(struct graphic_ctx *gfx,
-                     const struct text_store *store,
-                     enum theme theme,
-                     int active_text_id)
+void draw_text_store(struct graphic_ctx *gfx, const struct text_store *store,
+		     const struct mode_text_ctx *ctx, enum theme theme)
 {
 	size_t i;
+	int start, end;
+	bool ignore_visual;
+	struct text_obj *t;
 
 	for (i = 0; i < store->text_da->count; i++) {
-		if (store->text_da->elems[i].obj.deleted) continue;
-		draw_text(gfx,
-			  store->text_da->elems + i, 
-			  theme,
-			  i == (size_t)active_text_id);
+		t = store->text_da->elems + i;
+		if (t->obj.deleted) continue;
+
+		if (i == (size_t)ctx->active_text_id) {
+			ignore_visual = ctx->mode != MODE_TEXT_VISUAL;
+			if (!ignore_visual) {
+				text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &start, &end);
+			}
+			draw_active_text(gfx, t, ignore_visual, start, end, theme);
+		} else {
+			draw_text(gfx, t, theme);
+		}
 	}
 }
 
@@ -1932,6 +2072,7 @@ void event(const sapp_event *e)
 
 void frame(void) 
 {
+	struct mode_text_ctx *mode_text_ctx = &g_drawit.mode_text;
 	struct graphic_ctx *gfx = &g_drawit.gfx;
 	struct pen *pen = &g_drawit.pen;
 	struct camera *cam = &gfx->cam;
@@ -1957,7 +2098,7 @@ void frame(void)
 			nvgTranslate(gfx->vg, -cam->pos.x, -cam->pos.y);
 
 			draw_stroke_store(gfx, &canvas->stroke_store, g_drawit.theme);
-			draw_text_store(gfx, &canvas->text_store, g_drawit.theme, g_drawit.mode_text.active_text_id);
+			draw_text_store(gfx, &canvas->text_store, mode_text_ctx, g_drawit.theme);
 			if (!g_drawit.hide_selection_outline)
 				draw_selected_bounds(gfx, canvas, g_drawit.selection_da, g_drawit.theme);
 			if (g_drawit.select_state == SELECT_MULTI_ONGOING)

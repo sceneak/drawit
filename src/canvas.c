@@ -93,8 +93,8 @@ struct text_obj {
 
 struct text_buf_seg {
 	const char *str;
+	int         idx, next_idx;
 	size_t      len;
-	size_t      next_idx;
 
 	char        delim;
 	bool        is_gap_delim;
@@ -439,7 +439,7 @@ static bool text_obj_next_seg(const struct text_obj *txt, struct text_buf_seg *s
 	int start_idx, delim_idx;
 
 	int len = gapbuf_len(txt->buf);
-	bool should_skip = false;
+	bool should_skip = true;
 
 	start_idx = seg->next_idx;
 
@@ -453,7 +453,7 @@ static bool text_obj_next_seg(const struct text_obj *txt, struct text_buf_seg *s
 
 	seg->is_gap_delim = false;
 	if (!seg->after_gap && (size_t)delim_idx >= txt->buf->gap_start) {
-		should_skip = (size_t)delim_idx != txt->buf->gap_start;
+		should_skip = (size_t)delim_idx == txt->buf->gap_start;
 
 		delim_idx = txt->buf->gap_start;
 		seg->is_gap_delim = true;
@@ -463,7 +463,8 @@ static bool text_obj_next_seg(const struct text_obj *txt, struct text_buf_seg *s
 	seg->str      = txt->buf->data + gapbuf_to_actual(txt->buf, start_idx);
 	seg->len      = delim_idx - start_idx;
 	seg->delim    = delim_idx >= len ? 0 : gapbuf_at(txt->buf, delim_idx);
-	seg->next_idx = delim_idx + (should_skip ? 0 : 1);
+	seg->idx      = start_idx;
+	seg->next_idx = delim_idx + (should_skip ? 1 : 0);
 	return true;
 }
 
