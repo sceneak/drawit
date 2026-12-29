@@ -1,14 +1,19 @@
 # Todo
 [] ! Functionalities
-	[] vV
 	[] .
+	[] ctrl+a
+	[] ctrl+d & ctrl+u
+	[] >> <<
+	[] X
 	[] R
 	[] f
 	[] {}
+	[] canvas level undo redo
 	[] simple temporary vim undo/redo history
 		[] extract canvas_hist into its own ringbuf type
 		[] desingin undo redo
 	[] copy to os clipboard
+	[] fix I to land on newline?
 
 [] !Change obj size
 [] !Basic layering
