@@ -26,6 +26,8 @@ typedef struct { float x, y, z; } vec3;
 typedef struct { unsigned char r, g, b, a; } color;
 typedef struct { float x0, y0, x1, y1; } rect;
 
+struct range { int start, end; };
+
 struct string_view {
 	const char *data;
 	size_t len;
@@ -39,6 +41,14 @@ struct gapbuf {
 };
 
 struct gapbuf_caret { int row, col; };
+
+static inline struct string_view string_view_chop_left(struct string_view sv)
+{
+	assert(sv.len);
+	sv.data++;
+	sv.len--;
+	return sv;
+}
 
 static inline vec2 vec2_all(float s)
 {

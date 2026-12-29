@@ -129,11 +129,23 @@ enum vim_optype {
 	OPTYPE_BLOCKWISE,
 };
 
+struct parse_ctx {
+	char f_search;
+	int f_dir;
+};
+
+enum parse_result {
+	PARSE_DONE,
+	PARSE_PENDING,
+	PARSE_FAIL,
+};
+
 struct mode_text_ctx {
+	struct parse_ctx         parse_ctx;
 	int                      active_text_id, last_text_id;
 
 	enum mode_text           mode;
-	char                     pending[3];
+	char                     pending[4];
 	size_t                   pending_len;
 
 	int                      visual_anchor;
@@ -917,19 +929,19 @@ static void mode_enter_command(void)
 
 /* MODE: TEXT */
 
-enum parse_result {
-	PARSE_DONE,
-	PARSE_PENDING,
-	PARSE_FAIL,
-};
-
 static void text_obj_update_bounds(struct text_obj *t, NVGcontext *ctx);
 
-static enum parse_result parse_motion(const struct text_obj *t, const char *motion, int motion_len, int *idx)
+static enum parse_result parse_motion(struct parse_ctx *ctx, const struct text_obj *t,
+                                      struct string_view motion, int *idx)
 {
+	int len;
+	int search_dir;
+
+	len = gapbuf_len(t->buf);
+
 	*idx = t->buf->gap_start;
 
-	switch(motion[0]) {
+	switch(motion.data[0]) {
 	case 'h':
 		*idx = gapbuf_left(t->buf);
 		break;
@@ -976,50 +988,86 @@ static enum parse_result parse_motion(const struct text_obj *t, const char *moti
 		*idx = gapbuf_line_start(t->buf, gapbuf_len(t->buf));
 		break;
 	case 'g':
-		if (motion_len < 2) return PARSE_PENDING;
-		if (motion[1] != motion[0]) return PARSE_FAIL;
+		if (motion.len < 2) return PARSE_PENDING;
+		if (motion.data[1] != motion.data[0]) return PARSE_FAIL;
 		*idx = 0;
+		break;
+
+	case ';': case ',':
+	case 'f': case 'F':
+		search_dir = 1;
+		switch(motion.data[0]) {
+		case 'f':
+			if (motion.len < 2) return PARSE_PENDING;
+			ctx->f_search = motion.data[1];
+			ctx->f_dir = 1;
+			break;
+		case 'F':
+			if (motion.len < 2) return PARSE_PENDING;
+			ctx->f_search = motion.data[1];
+			ctx->f_dir = -1;
+			break;
+		case ';':
+			search_dir = 1;
+			break;
+		case ',':
+			search_dir = -1;
+			break;
+		}
+
+		if (ctx->f_dir * search_dir == 1) {
+			*idx = gapbuf_nextc(t->buf, min((*idx)+1, len), ctx->f_search);
+		} else {
+			*idx = gapbuf_prevc(t->buf, max((*idx)-1, 0), ctx->f_search);
+		}
+		if (*idx == -1) return PARSE_FAIL;
+
+		if (ctx->f_dir * search_dir == 1) {
+			if (*idx >= gapbuf_line_end(t->buf, *idx)) return PARSE_FAIL;
+		} else {
+			if (*idx < gapbuf_line_start(t->buf, *idx)) return PARSE_FAIL;
+		}
 		break;
 	default: return PARSE_FAIL;
 	}
 	return PARSE_DONE;
 }
 
-static enum parse_result parse_motion_range(const struct text_obj *t,
-                                            const char *motion, size_t motion_len,
-                                            int *start, int *end, enum vim_optype *optype)
+static enum parse_result parse_motion_range(struct parse_ctx *ctx, const struct text_obj *t,
+                                            struct string_view motion,
+                                            struct range *out, enum vim_optype *optype)
 {
 	char openc, closec;
 	int line_end, idx, len;
 
 	if (optype) *optype = OPTYPE_CHARWISE;
 
-	*start = t->buf->gap_start;
+	out->start = t->buf->gap_start;
 	len = gapbuf_len(t->buf);
 
-	switch(parse_motion(t, motion, motion_len, &idx)) {
+	switch(parse_motion(ctx, t, motion, &idx)) {
 	case PARSE_PENDING: return PARSE_PENDING;
 	case PARSE_DONE:
-		if (idx > *start) {
-			*end = idx;
+		if (idx > out->start) {
+			out->end = idx;
 		}
 		else {
-			*end = *start;
-			*start = idx;
+			out->end = out->start;
+			out->start = idx;
 		}
-		switch(motion[0]) {
+		switch(motion.data[0]) {
 		case 'e':
 		case 'E':
-			(*end)++;
+			(out->end)++;
 			break;
 		case 'j': case 'k':
-			*start = gapbuf_line_start(t->buf, *start);
-			*end = gapbuf_line_end(t->buf, *end);
+			out->start = gapbuf_line_start(t->buf, out->start);
+			out->end = gapbuf_line_end(t->buf, out->end);
 			if (optype) *optype = OPTYPE_LINEWISE;
 			break;
 		case 'w':
-			line_end = gapbuf_line_end(t->buf, *start);
-			*end = min(idx, line_end);
+			line_end = gapbuf_line_end(t->buf, out->start);
+			out->end = min(idx, line_end);
 			break;
 		default:
 			break;
@@ -1028,21 +1076,21 @@ static enum parse_result parse_motion_range(const struct text_obj *t,
 	default: break;
 	}
 
-	if (motion[0] != 'i' && motion[0] != 'a') return PARSE_FAIL;
-	if (motion_len < 2) return PARSE_PENDING;
+	if (motion.data[0] != 'i' && motion.data[0] != 'a') return PARSE_FAIL;
+	if (motion.len < 2) return PARSE_PENDING;
 
-	switch(motion[1]) {
+	switch(motion.data[1]) {
 	case 'w':
-		*start = gapbuf_class_start(t->buf, *start);
-		*end = gapbuf_class_end(t->buf, *start);
-		if (motion[0] == 'a') {
-			*end = gapbuf_incr_while(t->buf, *end, H_SPACES, ARRAY_SIZE(H_SPACES)-1);
-			*start = gapbuf_decr_while(t->buf, (*start)-1, H_SPACES, ARRAY_SIZE(H_SPACES)-1)+1;
+		out->start = gapbuf_class_start(t->buf, out->start);
+		out->end = gapbuf_class_end(t->buf, out->start);
+		if (motion.data[0] == 'a') {
+			out->end = gapbuf_incr_while(t->buf, out->end, H_SPACES, ARRAY_SIZE(H_SPACES)-1);
+			out->start = gapbuf_decr_while(t->buf, (out->start)-1, H_SPACES, ARRAY_SIZE(H_SPACES)-1)+1;
 		}
 		return PARSE_DONE;
 	case '(': case '{': case 'b':
 	case '\'': case '\"':
-		switch(motion[1]) {
+		switch(motion.data[1]) {
 		case '(':
 		case 'b':
 			openc = '(';
@@ -1053,65 +1101,65 @@ static enum parse_result parse_motion_range(const struct text_obj *t,
 			closec = '}';
 			break;
 		default:
-			openc = closec = motion[1];
+			openc = closec = motion.data[1];
 			break;
 		}
 
-		*start = gapbuf_prevc(t->buf, *start, openc);
-		if (*start == -1) {
-			*start = t->buf->gap_start;
-			*start = gapbuf_nextc(t->buf, *start, openc);
-			if (*start == -1) return PARSE_FAIL;
+		out->start = gapbuf_prevc(t->buf, out->start, openc);
+		if (out->start == -1) {
+			out->start = t->buf->gap_start;
+			out->start = gapbuf_nextc(t->buf, out->start, openc);
+			if (out->start == -1) return PARSE_FAIL;
 		}
 
-		if ((*start)+1 > len) return PARSE_FAIL;
-		*end = gapbuf_nextc(t->buf, (*start)+1, closec);
-		if (*end == -1) return PARSE_FAIL;
-		(*end)++;
+		if ((out->start)+1 > len) return PARSE_FAIL;
+		out->end = gapbuf_nextc(t->buf, (out->start)+1, closec);
+		if (out->end == -1) return PARSE_FAIL;
+		(out->end)++;
 
-		if (motion[0] == 'i') {
-			*start += 1;
-			*end -= 1;
+		if (motion.data[0] == 'i') {
+			out->start += 1;
+			out->end -= 1;
 		}
-		*start = max(*start, 0);
-		*end = min(*end, len);
+		out->start = max(out->start, 0);
+		out->end = min(out->end, len);
 		return PARSE_DONE;
 	default: return PARSE_FAIL;
 	}
 	/* unreachable */
 }
 
-void get_line_range(struct gapbuf *buf, int *start, int *end)
+void get_line_range(struct gapbuf *buf, struct range *out)
 {
-	*start = gapbuf_line_start(buf, buf->gap_start);
-	*end = gapbuf_line_end(buf, buf->gap_start);
+	out->start = gapbuf_line_start(buf, buf->gap_start);
+	out->end = gapbuf_line_end(buf, buf->gap_start);
 }
 
 static void mode_text_yank_range(struct mode_text_ctx *ctx, struct gapbuf *buf,
-                                   int start, int end, enum vim_optype reg_type)
+                                 struct range r, enum vim_optype reg_type)
 {
 	DA_RESET(ctx->default_reg);
-	da_char_append_empty(&ctx->default_reg, end - start);
-	gapbuf_copy_range(ctx->default_reg->elems, buf, start, end - start);
+	da_char_append_empty(&ctx->default_reg, r.end - r.start);
+	gapbuf_copy_range(ctx->default_reg->elems, buf, r.start, r.end - r.start);
 	ctx->default_reg_type = reg_type;
 }
 
-static void mode_text_delete_range(struct gapbuf *buf, int start, int end, enum vim_optype optype)
+static void mode_text_delete_range(struct gapbuf *buf, struct range r, enum vim_optype optype)
 {
 	int len = gapbuf_len(buf);
 
 	switch(optype) {
 	case OPTYPE_LINEWISE: /* delete \n */
-		if (end < len) {
-			end++;
+		if (r.end < len) {
+			r.end++;
 		} else {
-			start = max(start-1, 0);
+			r.start = max(r.start-1, 0);
 		}
 		/* fall through */
 	case OPTYPE_CHARWISE:
 	default:
-		gapbuf_delete_range(buf, start, end - start);
-		gapbuf_open(buf, start);
+		gapbuf_delete_range(buf, r.start, r.end - r.start);
+		gapbuf_open(buf, r.start);
 		break;
 	}
 }
@@ -1174,8 +1222,11 @@ static void mode_text_normal_event(const sapp_event *e)
 	struct text_obj *t = store->text_da->elems + ctx->active_text_id;
 
 	enum vim_optype reg_type, del_type;
-	int start, end, idx;
+
+	struct string_view sv;
+	struct range range;
 	int len, line_end;
+	int idx;
 
 	assert(t);
 
@@ -1194,8 +1245,9 @@ static void mode_text_normal_event(const sapp_event *e)
 
 	ctx->pending[(ctx->pending_len)++] = e->char_code;
 	status_line_set(status, 1, "%.*s", ctx->pending_len, ctx->pending);
+	sv = (struct string_view) { .data = ctx->pending, .len = ctx->pending_len };
 
-	switch (parse_motion(t, ctx->pending, ctx->pending_len, &idx)) {
+	switch (parse_motion(&ctx->parse_ctx, t, sv, &idx)) {
 	case PARSE_PENDING: return;
 	case PARSE_DONE:
 		if (ctx->pending[0] == 'j' || ctx->pending[0] == 'k') {
@@ -1265,57 +1317,57 @@ static void mode_text_normal_event(const sapp_event *e)
 	case 'x':
 		if (t->buf->gap_start >= (size_t)len) goto reset;
 
-		start = t->buf->gap_start;
-		end = start+1;
-		mode_text_yank_range(ctx, t->buf, start, end, OPTYPE_CHARWISE);
-		mode_text_delete_range(t->buf, start, end, OPTYPE_CHARWISE);
+		range.start = t->buf->gap_start;
+		range.end = range.start+1;
+		mode_text_yank_range(ctx, t->buf, range, OPTYPE_CHARWISE);
+		mode_text_delete_range(t->buf, range, OPTYPE_CHARWISE);
 		goto reset;
 
 	case 'y':
 		if (ctx->pending_len < 2) return;
 		if (ctx->pending[1] == ctx->pending[0]) {
-			get_line_range(t->buf, &start, &end);
+			get_line_range(t->buf, &range);
 			reg_type = OPTYPE_LINEWISE;
 		}
 		else {
-			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1,
-			                          &start, &end, &reg_type)) {
+			switch(parse_motion_range(&ctx->parse_ctx, t, string_view_chop_left(sv),
+			                          &range, &reg_type)) {
 			case PARSE_PENDING: return;
 			case PARSE_DONE: break;
 			case PARSE_FAIL: goto reset;
 			}
 		}
-		mode_text_yank_range(ctx, t->buf, start, end, reg_type);
+		mode_text_yank_range(ctx, t->buf, range, reg_type);
 		break;
 
 	case 'C':
 		ctx->mode = MODE_TEXT_INSERT;
 		/* fall through */
 	case 'D':
-		start = t->buf->gap_start;
-		end = gapbuf_line_end(t->buf, start);
-		mode_text_yank_range(ctx, t->buf, start, end, OPTYPE_CHARWISE);
-		mode_text_delete_range(t->buf, start, end, OPTYPE_CHARWISE);
+		range.start = t->buf->gap_start;
+		range.end = gapbuf_line_end(t->buf, range.start);
+		mode_text_yank_range(ctx, t->buf, range, OPTYPE_CHARWISE);
+		mode_text_delete_range(t->buf, range, OPTYPE_CHARWISE);
 		goto reset;
 
 	case 'd': case 'c':
 		if (ctx->pending_len < 2) return;
 		if (ctx->pending[1] == ctx->pending[0]) {
-			get_line_range(t->buf, &start, &end);
+			get_line_range(t->buf, &range);
 			reg_type = OPTYPE_LINEWISE;
 			del_type = ctx->pending[1] == 'c' ? OPTYPE_CHARWISE : OPTYPE_LINEWISE;
 		}
 		else {
-			switch(parse_motion_range(t, ctx->pending+1, (ctx->pending_len)-1,
-			                          &start, &end, &reg_type)) {
+			switch(parse_motion_range(&ctx->parse_ctx, t, string_view_chop_left(sv),
+			                          &range, &reg_type)) {
 			case PARSE_PENDING: return;
 			case PARSE_DONE: break;
 			case PARSE_FAIL: goto reset;
 			}
 			del_type = reg_type;
 		}
-		mode_text_yank_range(ctx, t->buf, start, end, reg_type);
-		mode_text_delete_range(t->buf, start, end, del_type);
+		mode_text_yank_range(ctx, t->buf, range, reg_type);
+		mode_text_delete_range(t->buf, range, del_type);
 
 		if (ctx->pending[0] == 'c') {
 		       	ctx->mode = MODE_TEXT_INSERT;
@@ -1380,7 +1432,10 @@ static void mode_text_visual_event(const sapp_event *e)
 	struct text_obj *t = store->text_da->elems + ctx->active_text_id;
 
 	enum mode_text exit_mode = MODE_TEXT_NORMAL;
-	int start, end, idx;
+	struct string_view sv;
+
+	struct range range;
+	int idx;
 
 	assert(t);
 
@@ -1391,8 +1446,9 @@ static void mode_text_visual_event(const sapp_event *e)
 
 	ctx->pending[(ctx->pending_len)++] = e->char_code;
 	status_line_set(status, 1, "%.*s", ctx->pending_len, ctx->pending);
+	sv = (struct string_view) { .data = ctx->pending, .len = ctx->pending_len };
 
-	switch (parse_motion(t, ctx->pending, ctx->pending_len, &idx)) {
+	switch (parse_motion(&ctx->parse_ctx, t, sv, &idx)) {
 	case PARSE_PENDING: return;
 	case PARSE_DONE:
 		if (ctx->pending[0] == 'j' || ctx->pending[0] == 'k') {
@@ -1405,12 +1461,11 @@ static void mode_text_visual_event(const sapp_event *e)
 	default: break;
 	}
 
-	switch(parse_motion_range(t, ctx->pending, ctx->pending_len,
-				  &start, &end, NULL)) {
+	switch(parse_motion_range(&ctx->parse_ctx, t, sv, &range, NULL)) {
 	case PARSE_PENDING: return;
 	case PARSE_DONE:
-		ctx->visual_anchor = start;
-		gapbuf_open(t->buf, end-1);
+		ctx->visual_anchor = range.start;
+		gapbuf_open(t->buf, range.end-1);
 		goto reset;
 	case PARSE_FAIL: break;
 	}
@@ -1430,8 +1485,8 @@ static void mode_text_visual_event(const sapp_event *e)
 		goto finish;
 
 	case 'y':
-		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &start, &end);
-		mode_text_yank_range(ctx, t->buf, start, end, ctx->visual_type);
+		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &range.start, &range.end);
+		mode_text_yank_range(ctx, t->buf, range, ctx->visual_type);
 		goto finish;
 
 	case 's':
@@ -1440,16 +1495,16 @@ static void mode_text_visual_event(const sapp_event *e)
 		/* fall through */
 	case 'x':
 	case 'D': case 'd':
-		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &start, &end);
-		mode_text_yank_range(ctx, t->buf, start, end, ctx->visual_type);
-		mode_text_delete_range(t->buf, start, end, ctx->visual_type);
+		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &range.start, &range.end);
+		mode_text_yank_range(ctx, t->buf, range, ctx->visual_type);
+		mode_text_delete_range(t->buf, range, ctx->visual_type);
 		goto finish;
 
 	case 'p': case 'P':
-		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &start, &end);
-		mode_text_paste(ctx, &t->buf, end);
-		mode_text_yank_range(ctx, t->buf, start, end, ctx->visual_type);
-		mode_text_delete_range(t->buf, start, end, ctx->visual_type);
+		text_obj_anchor_to_range(t, ctx->visual_anchor, ctx->visual_type, &range.start, &range.end);
+		mode_text_paste(ctx, &t->buf, range.end);
+		mode_text_yank_range(ctx, t->buf, range, ctx->visual_type);
+		mode_text_delete_range(t->buf, range, ctx->visual_type);
 		goto finish;
 
 	default: goto finish;
